@@ -1,4 +1,4 @@
-import { Lock } from "lucide-react";
+import { ArrowLeft, Lock } from "lucide-react";
 import LoginForm from "./login-form";
 import Logo from "@/components/logo";
 
@@ -6,7 +6,7 @@ export const metadata = { title: "Admin Login", robots: { index: false, follow: 
 
 export default function AdminLoginPage() {
   return (
-    <div className="relative flex min-h-[85vh] items-center justify-center overflow-hidden bg-[#f5f6fa] px-4 py-16">
+    <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f5f6fa] px-4 py-16">
       <div className="dot-grid pointer-events-none absolute inset-0 opacity-60" />
       <div className="relative w-full max-w-md">
         <div className="admin-card overflow-hidden">
@@ -22,7 +22,10 @@ export default function AdminLoginPage() {
             <LoginForm />
           </div>
         </div>
-        <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-navy-400">
+        <a href="/" className="mt-6 flex items-center justify-center gap-1.5 text-sm font-medium text-navy-500 hover:text-navy-900">
+          <ArrowLeft className="h-4 w-4" /> Back to the website
+        </a>
+        <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-navy-400">
           <Lock className="h-3.5 w-3.5" /> Only approved church administrators can sign in.
         </p>
       </div>

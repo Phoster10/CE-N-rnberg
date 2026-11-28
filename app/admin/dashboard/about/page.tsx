@@ -9,6 +9,11 @@ const fields: FieldConfig[] = [
   { section: "Vision, mission & values", key: "values_text", label: "Our core values", type: "textarea", rows: 3 },
   { section: "What we believe", key: "believe_text", label: "Statement of belief", type: "textarea", rows: 6 },
   { section: "What we believe", key: "congregation_image_url", label: "Congregation photo", type: "image", helpText: "Shown next to the statement." },
+  { section: "German version (optional)", key: "who_we_are_text_de", label: "Introduction", type: "textarea", rows: 6, helpText: "Shown on the German site. Leave empty to show the English text there." },
+  { section: "German version (optional)", key: "vision_text_de", label: "Our vision", type: "textarea", rows: 3 },
+  { section: "German version (optional)", key: "mission_text_de", label: "Our mission", type: "textarea", rows: 3 },
+  { section: "German version (optional)", key: "values_text_de", label: "Our core values", type: "textarea", rows: 3 },
+  { section: "German version (optional)", key: "believe_text_de", label: "Statement of belief", type: "textarea", rows: 6 },
 ];
 
 export default function AboutAdminPage() {

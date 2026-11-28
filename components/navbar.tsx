@@ -1,10 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Menu, X, ChevronDown, ArrowUpRight, Heart } from "lucide-react";
-import { mainNav, type NavItem, type NavLink } from "@/lib/site-config";
+import { Menu, X, ChevronDown, ArrowUpRight, Heart, Languages } from "lucide-react";
+import { common, type NavItem, type NavLink } from "@/lib/i18n/common";
+import { LANG_COOKIE, localeHref, stripLocale, type Locale } from "@/lib/i18n";
+import { Link, useLang } from "@/lib/i18n/client";
 import { Button } from "@/components/ui/button";
 import Logo from "@/components/logo";
 import { cn } from "@/lib/utils";
@@ -13,14 +14,17 @@ const isGroup = (item: NavItem): item is { label: string; children: NavLink[] } 
 
 export default function Navbar() {
   const pathname = usePathname();
+  const lang = useLang();
+  const c = common(lang);
+  const mainNav = c.nav;
+  // Compare pages without the /de prefix.
+  const path = stripLocale(pathname);
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Admin pages have no dark hero to float over, so the bar is always solid there.
-  const isAdmin = pathname.startsWith("/admin");
-  const solid = scrolled || isAdmin || open;
+  const solid = scrolled || open;
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -42,7 +46,7 @@ export default function Navbar() {
     };
   }, [open]);
 
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  const isActive = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
   const enterGroup = (label: string) => {
     if (closeTimer.current) clearTimeout(closeTimer.current);
@@ -55,16 +59,15 @@ export default function Navbar() {
   return (
     <header
       className={cn(
-        "top-0 z-50 w-full transition-all duration-500",
-        isAdmin ? "sticky" : "fixed",
+        "fixed top-0 z-50 w-full transition-all duration-500",
         solid ? "bg-white/85 shadow-[0_1px_0_rgba(16,26,63,0.06),0_10px_30px_-15px_rgba(16,26,63,0.2)] backdrop-blur-xl" : "bg-transparent"
       )}
     >
       <nav
         className={cn("section flex items-center justify-between transition-all duration-500", solid ? "h-[72px]" : "h-24")}
-        aria-label="Main navigation"
+        aria-label={c.mainNavigation}
       >
-        <Link href="/" className="group flex shrink-0 items-center gap-3" aria-label="Christ Embassy Nürnberg — home">
+        <Link href="/" className="group flex shrink-0 items-center gap-3" aria-label={c.homeLink}>
           <span className="relative flex h-11 w-11 items-center justify-center rounded-full bg-navy-gradient shadow-soft ring-1 ring-gold-400/30 transition-transform duration-500 group-hover:rotate-[8deg]">
             <Logo className="h-8 w-8" />
           </span>
@@ -165,6 +168,7 @@ export default function Navbar() {
         </ul>
 
         <div className="hidden items-center gap-2 lg:flex">
+          <LanguageSwitch lang={lang} path={path} solid={solid} />
           <Link
             href="/give"
             className={cn(
@@ -172,24 +176,27 @@ export default function Navbar() {
               solid ? "text-navy-800 hover:bg-navy-50" : "text-white hover:bg-white/10"
             )}
           >
-            <Heart className="h-4 w-4 text-gold-500" /> Give
+            <Heart className="h-4 w-4 text-gold-500" /> {c.give}
           </Link>
           <Button href="/new-here" size="sm" variant="primary">
-            Plan Your Visit
+            {c.planYourVisit}
           </Button>
         </div>
 
+        <div className="flex items-center gap-1 lg:hidden">
+        <LanguageSwitch lang={lang} path={path} solid={solid} />
         <button
           className={cn(
-            "flex h-11 w-11 items-center justify-center rounded-full transition-colors lg:hidden",
+            "flex h-11 w-11 items-center justify-center rounded-full transition-colors",
             solid ? "text-navy-900 hover:bg-navy-50" : "text-white hover:bg-white/10"
           )}
           onClick={() => setOpen((o) => !o)}
-          aria-label={open ? "Close menu" : "Open menu"}
+          aria-label={open ? c.closeMenu : c.openMenu}
           aria-expanded={open}
         >
           {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
         </button>
+        </div>
       </nav>
 
       {/* Mobile navigation */}
@@ -222,10 +229,10 @@ export default function Navbar() {
               ))}
               <div className="mt-6 grid grid-cols-2 gap-3">
                 <Button href="/give" variant="light">
-                  <Heart className="h-4 w-4 text-gold-500" /> Give
+                  <Heart className="h-4 w-4 text-gold-500" /> {c.give}
                 </Button>
                 <Button href="/new-here" variant="primary">
-                  Plan a Visit
+                  {c.planAVisit}
                 </Button>
               </div>
             </div>
@@ -247,5 +254,35 @@ function MobileLink({ href, active, children }: { href: string; active: boolean;
       {children}
       {active && <span className="h-2 w-2 rounded-full bg-gold-500" />}
     </Link>
+  );
+}
+
+/**
+ * Switches to the same page in the other language and remembers the choice,
+ * so the next visit opens in that language too. A plain link on purpose: a
+ * prefetched Next.js link would reuse the redirect made under the old cookie.
+ */
+function LanguageSwitch({ lang, path, solid }: { lang: Locale; path: string; solid: boolean }) {
+  const other: Locale = lang === "de" ? "en" : "de";
+  const t = common(lang).language;
+  return (
+    <a
+      href={localeHref(other, path)}
+      hrefLang={other}
+      lang={other}
+      title={t.hint}
+      aria-label={t.hint}
+      onClick={() => {
+        document.cookie = `${LANG_COOKIE}=${other}; path=/; max-age=31536000; samesite=lax`;
+      }}
+      className={cn(
+        "flex h-11 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition-colors",
+        solid ? "text-navy-700 hover:bg-navy-50" : "text-white/85 hover:bg-white/10 hover:text-white"
+      )}
+    >
+      <Languages className="h-4 w-4" />
+      <span className="hidden xl:inline">{t.switchTo}</span>
+      <span className="xl:hidden">{t.switchToShort}</span>
+    </a>
   );
 }

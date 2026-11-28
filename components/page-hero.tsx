@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "@/lib/i18n/client";
 import { ChevronRight } from "lucide-react";
 import HeroIn from "@/components/motion/hero-in";
 import Photo from "@/components/photo";
@@ -13,12 +13,14 @@ export default function PageHero({
   eyebrow,
   image,
   crumbs,
+  breadcrumbLabel = "Breadcrumb",
 }: {
   title: string;
   subtitle?: string;
   eyebrow?: string;
   image?: string | null;
   crumbs: { label: string; href?: string }[];
+  breadcrumbLabel?: string;
 }) {
   return (
     <section className="grain relative isolate overflow-hidden bg-navy-950 pb-20 pt-40 text-white sm:pb-24 sm:pt-48">
@@ -32,7 +34,7 @@ export default function PageHero({
 
       <div className="section relative">
         <HeroIn>
-          <nav className="flex items-center gap-1.5 text-xs font-medium text-navy-300" aria-label="Breadcrumb">
+          <nav className="flex items-center gap-1.5 text-xs font-medium text-navy-300" aria-label={breadcrumbLabel}>
             {crumbs.map((c, i) => (
               <span key={c.label} className="flex items-center gap-1.5">
                 {i > 0 && <ChevronRight className="h-3 w-3 text-navy-500" />}

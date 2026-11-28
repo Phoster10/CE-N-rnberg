@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ImagePlus, Trash2, Undo2, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { isoToBerlinInput } from "@/lib/schedule";
 
 /* ------------------------------------------------------------------ */
 /* Field configuration shared by the list editor and single-page forms */
@@ -662,10 +663,8 @@ export function FieldRow({ field, value, relationOptions }: { field: FieldConfig
   );
 }
 
+/** Date and time inputs show Nürnberg time, whatever the admin's computer is set to. */
 export function toLocalInputValue(iso?: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (!iso || isNaN(new Date(iso).getTime())) return "";
+  return isoToBerlinInput(iso);
 }

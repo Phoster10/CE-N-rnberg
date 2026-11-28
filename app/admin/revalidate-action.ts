@@ -11,5 +11,7 @@ export async function revalidateSite() {
     data: { user },
   } = await supabase.auth.getUser();
   if (!isAllowlistedAdmin(user?.email)) return;
+  // Public pages live under app/[lang]; clearing that layout clears every page in both languages.
+  revalidatePath("/[lang]", "layout");
   revalidatePath("/", "layout");
 }

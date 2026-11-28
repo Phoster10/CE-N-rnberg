@@ -7,16 +7,39 @@ const TIME_ZONE = "Europe/Berlin";
 const HOUR = 60 * 60 * 1000;
 
 export const weeklyServices = [
-  { title: "Sunday Service", description: "Join us for an amazing time in God's presence.", weekday: 0, hour: 10 },
-  { title: "Midweek Service", description: "A midweek encounter with the Word.", weekday: 3, hour: 18 },
+  {
+    title: "Sunday Service",
+    title_de: "Sonntagsgottesdienst",
+    description: "Join us for an amazing time in God's presence.",
+    description_de: "Erlebe mit uns eine wunderbare Zeit in Gottes Gegenwart.",
+    weekday: 0,
+    hour: 10,
+  },
+  {
+    title: "Midweek Service",
+    title_de: "Gottesdienst unter der Woche",
+    description: "A midweek encounter with the Word.",
+    description_de: "Eine Begegnung mit Gottes Wort mitten in der Woche.",
+    weekday: 3,
+    hour: 18,
+  },
 ];
+
+/** Typical length of a gathering, for calendar entries. */
+export const SERVICE_HOURS = 2;
+export const PRAYER_HOURS = 1;
+
+/** Where in-person services take place. */
+export const churchAddress = "Thomas-Mann-Straße 60, 90471 Nürnberg, Germany";
 
 /** One Zoom room for the daily prayers and for streaming both services. */
 export const zoomUrl = "https://us06web.zoom.us/j/5647700167?pwd=aTV5RWxDazRCZGJwVkZFcUpXVGtNZz09#success";
 
 export const zoomPrayer = {
   title: "Daily Prayers on Zoom",
+  title_de: "Tägliches Gebet auf Zoom",
   description: "Pray with us every day, wherever you are.",
+  description_de: "Bete jeden Tag mit uns, wo immer du bist.",
   hours: [5, 20, 23],
 };
 
@@ -58,6 +81,24 @@ export function nextOccurrence(now: Date, weekdays: number[], hours: number[], l
   throw new Error("No upcoming occurrence found");
 }
 
-export function formatBerlin(date: Date, options: Intl.DateTimeFormatOptions) {
-  return new Intl.DateTimeFormat("en-GB", { timeZone: TIME_ZONE, ...options }).format(date);
+export function formatBerlin(date: Date, options: Intl.DateTimeFormatOptions, lang: "en" | "de" = "en") {
+  return new Intl.DateTimeFormat(lang === "de" ? "de-DE" : "en-GB", { timeZone: TIME_ZONE, ...options }).format(date);
+}
+
+/** "2026-11-29T10:00" read as Nürnberg time, as an ISO timestamp. */
+export function berlinInputToIso(value: string): string {
+  const [datePart, timePart = "00:00"] = value.split("T");
+  const [y, mo, d] = datePart.split("-").map(Number);
+  const [h, mi] = timePart.split(":").map(Number);
+  const wall = Date.UTC(y, mo - 1, d, h, mi);
+  const seen = berlinParts(new Date(wall));
+  const offset = Date.UTC(seen.year, seen.month - 1, seen.day, seen.hour, seen.minute) - wall;
+  return new Date(wall - offset).toISOString();
+}
+
+/** An ISO timestamp as the "YYYY-MM-DDTHH:mm" Nürnberg clock time a datetime input expects. */
+export function isoToBerlinInput(iso: string): string {
+  const p = berlinParts(new Date(iso));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
 }

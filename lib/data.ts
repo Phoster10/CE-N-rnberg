@@ -11,6 +11,7 @@ import type {
   Ministry,
   NewHereContent,
   PrayerRequest,
+  PrayerWallPost,
   RhapsodyEntry,
   ServiceTime,
   SiteSettings,
@@ -150,4 +151,16 @@ export async function getContactMessages(): Promise<ContactMessage[]> {
   const supabase = await createClient();
   const { data } = await supabase.from("contact_messages").select("*").order("created_at", { ascending: false });
   return (data as ContactMessage[]) ?? [];
+}
+
+/** Posts on the public prayer wall, newest first. Empty until the prayer wall migration has been run. */
+export async function getPrayerWall(): Promise<PrayerWallPost[]> {
+  const supabase = createPublicClient();
+  const { data } = await supabase
+    .from("prayer_wall")
+    .select("id, display_name, body, prayed_count, is_answered, created_at")
+    .eq("is_visible", true)
+    .order("created_at", { ascending: false })
+    .limit(100);
+  return (data as PrayerWallPost[]) ?? [];
 }

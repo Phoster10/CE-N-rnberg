@@ -6,18 +6,33 @@ import { AnimatePresence, motion } from "framer-motion";
 import type { GalleryAlbum, GalleryItem } from "@/types/database";
 import { cn } from "@/lib/utils";
 import Photo from "@/components/photo";
+import { useLang } from "@/lib/i18n/client";
 
-const categoryLabels: Record<GalleryAlbum["category"], string> = {
-  services: "Services",
-  events: "Events",
-  outreach: "Outreach",
-  baptisms: "Baptisms",
-  conferences: "Conferences",
-  kids: "Kids",
-  general: "General",
-};
+const text = {
+  en: {
+    categories: { services: "Services", events: "Events", outreach: "Outreach", baptisms: "Baptisms", conferences: "Conferences", kids: "Kids", general: "General" },
+    all: "All",
+    open: "Open photo",
+    photo: "Gallery photo",
+    close: "Close",
+    previous: "Previous",
+    next: "Next",
+  },
+  de: {
+    categories: { services: "Gottesdienste", events: "Veranstaltungen", outreach: "Evangelisation", baptisms: "Taufen", conferences: "Konferenzen", kids: "Kinder", general: "Allgemein" },
+    all: "Alle",
+    open: "Foto öffnen",
+    photo: "Foto aus der Galerie",
+    close: "Schließen",
+    previous: "Zurück",
+    next: "Weiter",
+  },
+} satisfies Record<string, { categories: Record<GalleryAlbum["category"], string> } & Record<string, unknown>>;
+
+const categoryKeys = Object.keys(text.en.categories) as GalleryAlbum["category"][];
 
 export default function GalleryGrid({ items, albums = [] }: { items: GalleryItem[]; albums?: GalleryAlbum[] }) {
+  const t = text[useLang()];
   const [filter, setFilter] = useState<GalleryAlbum["category"] | "all">("all");
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
 
@@ -30,7 +45,7 @@ export default function GalleryGrid({ items, albums = [] }: { items: GalleryItem
   // Only offer filters for categories that actually have photos.
   const categories = useMemo(() => {
     const present = new Set(items.map(categoryOf));
-    return (Object.keys(categoryLabels) as GalleryAlbum["category"][]).filter((c) => present.has(c));
+    return categoryKeys.filter((c) => present.has(c));
   }, [items, categoryOf]);
 
   const filtered = filter === "all" ? items : items.filter((i) => categoryOf(i) === filter);
@@ -74,7 +89,7 @@ export default function GalleryGrid({ items, albums = [] }: { items: GalleryItem
                 filter === c ? "bg-navy-900 text-white shadow-soft" : "bg-navy-50 text-navy-600 hover:bg-navy-100"
               )}
             >
-              {c === "all" ? "All" : categoryLabels[c]}
+              {c === "all" ? t.all : t.categories[c]}
             </button>
           ))}
         </div>
@@ -90,14 +105,14 @@ export default function GalleryGrid({ items, albums = [] }: { items: GalleryItem
             transition={{ duration: 0.4 }}
             onClick={() => setActiveIndex(i)}
             className="group relative mb-4 block w-full break-inside-avoid overflow-hidden rounded-3xl bg-navy-100"
-            aria-label={item.caption ?? "Open photo"}
+            aria-label={item.caption ?? t.open}
           >
             {item.media_type === "video" && !item.thumbnail_url ? (
               <video src={item.url} preload="metadata" muted playsInline className="w-full" />
             ) : (
               <Photo
                 src={item.thumbnail_url ?? item.url}
-                alt={item.caption ?? "Gallery photo"}
+                alt={item.caption ?? t.photo}
                 width={600}
                 height={450}
                 sizes="(min-width: 1024px) 300px, (min-width: 640px) 33vw, 50vw"
@@ -131,7 +146,7 @@ export default function GalleryGrid({ items, albums = [] }: { items: GalleryItem
             <button
               className="absolute right-5 top-5 flex h-12 w-12 items-center justify-center rounded-full bg-white/10 text-white transition-colors hover:bg-gold-500 hover:text-navy-950"
               onClick={() => setActiveIndex(null)}
-              aria-label="Close"
+              aria-label={t.close}
             >
               <X className="h-6 w-6" />
             </button>
@@ -143,7 +158,7 @@ export default function GalleryGrid({ items, albums = [] }: { items: GalleryItem
                     e.stopPropagation();
                     go(-1);
                   }}
-                  aria-label="Previous"
+                  aria-label={t.previous}
                 >
                   <ChevronLeft className="h-6 w-6" />
                 </button>
@@ -153,7 +168,7 @@ export default function GalleryGrid({ items, albums = [] }: { items: GalleryItem
                     e.stopPropagation();
                     go(1);
                   }}
-                  aria-label="Next"
+                  aria-label={t.next}
                 >
                   <ChevronRight className="h-6 w-6" />
                 </button>

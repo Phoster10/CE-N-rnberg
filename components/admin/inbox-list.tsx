@@ -3,8 +3,9 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { format, formatDistanceToNow } from "date-fns";
-import { ChevronDown, Copy, Globe2, Inbox, Lock, Mail, Search, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, ExternalLink, Inbox, Loader2, Lock, Mail, Search, Trash2, Users } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { revalidateSite } from "@/app/admin/revalidate-action";
 import { EmptyState, Pill, useAdmin } from "@/components/admin/admin-ui";
 import { cn } from "@/lib/utils";
 
@@ -15,7 +16,8 @@ export type InboxItem = {
   name: string | null;
   email: string | null;
   body: string;
-  visibility?: "public" | "private";
+  /** Prayer requests only: whether the person agreed to the prayer wall, and the post made from it. */
+  wall?: { consent: boolean; showName: boolean; postId: string | null };
 };
 
 export type InboxStatus = { value: string; label: string; tone: "warning" | "info" | "success" | "neutral" };
@@ -41,6 +43,9 @@ export default function InboxList({
   const [query, setQuery] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  // The request being prepared for the prayer wall.
+  const [wallDraft, setWallDraft] = useState<{ id: string; name: string; body: string } | null>(null);
+  const [publishing, setPublishing] = useState(false);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: items.length };
@@ -76,14 +81,46 @@ export default function InboxList({
     if (next && table === "contact_messages" && item.status === "new") setStatus(item, "read");
   };
 
+  const startWallPost = (item: InboxItem) => {
+    const firstName = item.wall?.showName ? (item.name ?? "").trim().split(/\s+/)[0] ?? "" : "";
+    setWallDraft({ id: item.id, name: firstName, body: item.body.slice(0, 1000) });
+  };
+
+  const publishToWall = async (item: InboxItem) => {
+    if (!wallDraft?.body.trim()) return toast("The prayer wall text can't be empty.", "error");
+    setPublishing(true);
+    const { data, error } = await supabase
+      .from("prayer_wall")
+      .insert({ display_name: wallDraft.name.trim() || null, body: wallDraft.body.trim() })
+      .select("id")
+      .single();
+    if (error) {
+      setPublishing(false);
+      return toast(`Couldn't publish: ${error.message}`, "error");
+    }
+    const link = await supabase.from(table).update({ wall_post_id: data.id }).eq("id", item.id);
+    setPublishing(false);
+    if (link.error) toast(`Published, but couldn't link it to the request: ${link.error.message}`, "error");
+    setItems((all) => all.map((i) => (i.id === item.id && i.wall ? { ...i, wall: { ...i.wall, postId: data.id } } : i)));
+    setWallDraft(null);
+    toast("Posted on the prayer wall.");
+    await revalidateSite();
+  };
+
   const remove = async (item: InboxItem) => {
+    const onWall = Boolean(item.wall?.postId);
     const ok = await confirm({
       title: `Delete this ${itemLabel}?`,
-      message: `From ${item.name || "Anonymous"}. This can't be undone.`,
+      message: `From ${item.name || "Anonymous"}.${onWall ? " Its prayer wall post will be removed too." : ""} This can't be undone.`,
       confirmLabel: "Delete",
       danger: true,
     });
     if (!ok) return;
+    if (onWall) {
+      const wall = await supabase.from("prayer_wall").delete().eq("id", item.wall!.postId!);
+      if (wall.error) return toast(`Couldn't remove the prayer wall post: ${wall.error.message}`, "error");
+      await revalidateSite();
+    }
     const { error } = await supabase.from(table).delete().eq("id", item.id);
     if (error) return toast(`Couldn't delete: ${error.message}`, "error");
     setItems((all) => all.filter((i) => i.id !== item.id));
@@ -157,12 +194,20 @@ export default function InboxList({
                       <span className={cn("text-sm", isNew ? "font-semibold text-navy-900" : "font-medium text-navy-700")}>
                         {item.name || "Anonymous"}
                       </span>
-                      {item.visibility && (
-                        <span className="inline-flex items-center gap-1 text-xs text-navy-400">
-                          {item.visibility === "public" ? <Globe2 className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-                          {item.visibility === "public" ? "Public" : "Private"}
-                        </span>
-                      )}
+                      {item.wall &&
+                        (item.wall.postId ? (
+                          <Pill tone="success">
+                            <Users className="h-3 w-3" /> On prayer wall
+                          </Pill>
+                        ) : item.wall.consent ? (
+                          <Pill tone="info">
+                            <Users className="h-3 w-3" /> Wants prayer wall
+                          </Pill>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs text-navy-400">
+                            <Lock className="h-3 w-3" /> Private
+                          </span>
+                        ))}
                     </span>
                     <span className={cn("mt-1 block text-sm text-navy-500", !isOpen && "line-clamp-2")}>{item.body}</span>
                   </span>
@@ -209,9 +254,65 @@ export default function InboxList({
                     >
                       <Copy className="h-3.5 w-3.5" /> Copy text
                     </button>
+                    {item.wall?.consent && !item.wall.postId && wallDraft?.id !== item.id && (
+                      <button onClick={() => startWallPost(item)} className="btn-admin-ghost border border-gold-200 bg-gold-50 text-gold-800 hover:bg-gold-100">
+                        <Users className="h-3.5 w-3.5" /> Post to prayer wall
+                      </button>
+                    )}
+                    {item.wall?.postId && (
+                      <a href="/admin/dashboard/prayer-wall" className="btn-admin-ghost border border-navy-100 bg-white">
+                        <ExternalLink className="h-3.5 w-3.5" /> Manage on prayer wall
+                      </a>
+                    )}
                     <button onClick={() => remove(item)} className="btn-admin-ghost ml-auto text-red-600 hover:bg-red-50 hover:text-red-700">
                       <Trash2 className="h-3.5 w-3.5" /> Delete
                     </button>
+
+                    {wallDraft?.id === item.id && (
+                      <div className="mt-2 w-full space-y-3 rounded-xl border border-gold-200 bg-white p-4">
+                        <p className="text-sm font-semibold text-navy-900">Prepare for the prayer wall</p>
+                        <p className="text-xs leading-relaxed text-navy-500">
+                          Anyone can read the prayer wall. Shorten the text or remove anything that could identify the person or someone else, such as surnames, places or medical details.
+                        </p>
+                        <div>
+                          <label htmlFor={`wall-name-${item.id}`} className="field-label">
+                            Shown as
+                          </label>
+                          <input
+                            id={`wall-name-${item.id}`}
+                            value={wallDraft.name}
+                            maxLength={60}
+                            onChange={(e) => setWallDraft({ ...wallDraft, name: e.target.value })}
+                            placeholder="Anonymous"
+                            className="field"
+                          />
+                          <p className="mt-1 text-xs text-navy-400">
+                            {item.wall?.showName ? "They agreed to show their first name." : "They didn't ask for their name to be shown, so leave this empty."}
+                          </p>
+                        </div>
+                        <div>
+                          <label htmlFor={`wall-body-${item.id}`} className="field-label">
+                            Request text
+                          </label>
+                          <textarea
+                            id={`wall-body-${item.id}`}
+                            value={wallDraft.body}
+                            maxLength={1000}
+                            rows={5}
+                            onChange={(e) => setWallDraft({ ...wallDraft, body: e.target.value })}
+                            className="field resize-y"
+                          />
+                        </div>
+                        <div className="flex justify-end gap-2">
+                          <button onClick={() => setWallDraft(null)} className="btn-admin-secondary">
+                            Cancel
+                          </button>
+                          <button onClick={() => publishToWall(item)} disabled={publishing} className="btn-admin-primary">
+                            {publishing && <Loader2 className="h-4 w-4 animate-spin" />} Publish
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </li>

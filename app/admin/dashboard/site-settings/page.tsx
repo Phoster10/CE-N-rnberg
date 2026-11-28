@@ -2,7 +2,14 @@ import AdminSingleRowForm from "@/components/admin/admin-single-row-form";
 import type { FieldConfig } from "@/components/admin/admin-ui";
 
 const fields: FieldConfig[] = [
-  { section: "Contact details", key: "phone", label: "Phone number", type: "text", width: "half" },
+  {
+    section: "Contact details",
+    key: "phone",
+    label: "Phone numbers",
+    type: "text",
+    width: "half",
+    helpText: "Separate several numbers with commas, e.g. 0151 42024914, 0176 34187988.",
+  },
   { section: "Contact details", key: "email", label: "Email address", type: "email", width: "half" },
   { section: "Contact details", key: "address_line1", label: "Address line 1", type: "text", width: "half" },
   { section: "Contact details", key: "address_line2", label: "Address line 2", type: "text", width: "half" },
@@ -15,6 +22,7 @@ const fields: FieldConfig[] = [
   },
   { section: "Map", key: "map_directions_url", label: "Google Maps directions URL", type: "url" },
   { section: "Footer & social media", key: "footer_tagline", label: "Footer tagline", type: "text" },
+  { section: "Footer & social media", key: "footer_tagline_de", label: "Footer tagline (German)", type: "text", helpText: "Shown on the German site. Leave empty to show the English text there." },
   { section: "Footer & social media", key: "social_youtube", label: "YouTube", type: "url" },
   { section: "Footer & social media", key: "social_instagram", label: "Instagram", type: "url" },
   { section: "Footer & social media", key: "social_facebook", label: "Facebook", type: "url" },
@@ -39,10 +47,10 @@ export default function SiteSettingsAdminPage() {
       description="Contact details, map, social links and bank details used across the whole website."
       fields={fields}
       defaults={{
-        phone: "+49 162 1234567",
+        phone: "0151 42024914, 0176 34187988, 0170 562369",
         email: "info@christembassy-nuernberg.de",
-        address_line1: "Lehrerstraße 6",
-        address_line2: "90453 Nürnberg, Germany",
+        address_line1: "Thomas-Mann-Straße 60",
+        address_line2: "90471 Nürnberg, Germany",
         footer_tagline: "A place of love, faith and God's presence.",
         bank_account_name: "Christ Embassy Nürnberg",
         bank_iban: "",

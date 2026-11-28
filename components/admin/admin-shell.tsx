@@ -23,12 +23,13 @@ import {
   Users2,
   Video,
   X,
+  HeartHandshake,
 } from "lucide-react";
 import { logoutAction } from "@/app/admin/login/actions";
 import { AdminProvider } from "@/components/admin/admin-ui";
 import { cn } from "@/lib/utils";
 
-type Badges = { prayers: number; messages: number; testimonies: number };
+type Badges = { prayers: number; messages: number; testimonies: number; wall: number };
 
 const groups = [
   {
@@ -39,6 +40,7 @@ const groups = [
     label: "Inbox",
     items: [
       { label: "Prayer Requests", href: "/admin/dashboard/prayer-requests", icon: HandHeart, badge: "prayers" as const },
+      { label: "Prayer Wall", href: "/admin/dashboard/prayer-wall", icon: HeartHandshake, badge: "wall" as const },
       { label: "Contact Messages", href: "/admin/dashboard/contact-messages", icon: MessageSquare, badge: "messages" as const },
       { label: "Testimonies", href: "/admin/dashboard/testimonies", icon: Quote, badge: "testimonies" as const },
     ],

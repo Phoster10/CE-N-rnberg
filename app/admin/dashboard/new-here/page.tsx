@@ -4,6 +4,7 @@ import type { FieldConfig } from "@/components/admin/admin-ui";
 const fields: FieldConfig[] = [
   { section: "Plan your visit card", key: "heading", label: "Heading", type: "text" },
   { section: "Plan your visit card", key: "image_url", label: "Photo", type: "image", helpText: "Shown in the Plan Your Visit card." },
+  { section: "German version (optional)", key: "heading_de", label: "Heading", type: "text", helpText: "Shown on the German site. Leave empty to show the English text there." },
 ];
 
 export default function NewHereAdminPage() {

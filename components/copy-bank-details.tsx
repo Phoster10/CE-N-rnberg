@@ -3,6 +3,12 @@
 import { useState } from "react";
 import { Copy, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useLang } from "@/lib/i18n/client";
+
+const labels = {
+  en: { accountName: "Account Name", bank: "Bank", copied: "Copied to clipboard!", copy: "Copy Bank Details" },
+  de: { accountName: "Kontoinhaber", bank: "Bank", copied: "In die Zwischenablage kopiert!", copy: "Bankverbindung kopieren" },
+};
 
 export default function CopyBankDetails({
   accountName,
@@ -15,10 +21,11 @@ export default function CopyBankDetails({
   bic: string;
   bank: string;
 }) {
+  const t = labels[useLang()];
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
-    const text = `Account Name: ${accountName}\nIBAN: ${iban}\nBIC: ${bic}\nBank: ${bank}`;
+    const text = `${t.accountName}: ${accountName}\nIBAN: ${iban}\nBIC: ${bic}\n${t.bank}: ${bank}`;
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -39,7 +46,7 @@ export default function CopyBankDetails({
       )}
     >
       {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-      {copied ? "Copied to clipboard!" : "Copy Bank Details"}
+      {copied ? t.copied : t.copy}
     </button>
   );
 }

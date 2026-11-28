@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { berlinInputToIso } from "@/lib/schedule";
 import { acceptedTypes, MAX_FILE_SIZE, type FieldConfig } from "@/components/admin/admin-ui";
 
 type Row = Record<string, unknown>;
@@ -52,6 +53,7 @@ export async function buildPayload({
       // Leave blank numbers out so the database default (e.g. sort order 0) applies.
       if (el.value !== "") payload[field.key] = Number(el.value);
     }
+    else if (field.type === "datetime") payload[field.key] = el.value ? berlinInputToIso(el.value) : null;
     else payload[field.key] = el.value.trim() === "" ? null : el.value;
   }
 

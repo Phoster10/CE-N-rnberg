@@ -9,7 +9,7 @@ export default async function PrayerRequestsAdminPage() {
     <div>
       <PageHeader
         title="Prayer Requests"
-        description="Requests sent through the Prayer page. Open one to read it in full, mark it as prayed for, or reply by email."
+        description="Requests sent through the Prayer page. Open one to read it, mark it as prayed for, reply by email, or post it to the prayer wall if the person asked for that."
       />
       <InboxList
         table="prayer_requests"
@@ -27,7 +27,7 @@ export default async function PrayerRequestsAdminPage() {
           name: r.name,
           email: r.email,
           body: r.request,
-          visibility: r.visibility,
+          wall: { consent: Boolean(r.wall_consent), showName: Boolean(r.wall_show_name), postId: r.wall_post_id ?? null },
         }))}
       />
     </div>

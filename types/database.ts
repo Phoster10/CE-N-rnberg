@@ -139,6 +139,19 @@ export type PrayerRequest = {
   request: string;
   visibility: "public" | "private";
   status: "new" | "in_progress" | "prayed";
+  wall_consent?: boolean;
+  wall_show_name?: boolean;
+  wall_post_id?: string | null;
+  created_at: string;
+};
+
+export type PrayerWallPost = {
+  id: string;
+  display_name: string | null;
+  body: string;
+  prayed_count: number;
+  is_answered: boolean;
+  is_visible?: boolean;
   created_at: string;
 };
 
