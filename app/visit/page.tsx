@@ -1,5 +1,6 @@
 import { Clock, MapPin, Navigation, Bus, Car, TrainFront } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import DirectionsMap from "@/components/directions-map";
 import PageHero from "@/components/page-hero";
 import Reveal from "@/components/motion/reveal";
 import { siteConfig } from "@/lib/site-config";
@@ -77,8 +78,8 @@ export default async function VisitPage() {
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {[
-              { icon: TrainFront, label: "By U-Bahn", sub: "U2 to Schweinau, 5 min walk" },
-              { icon: Bus, label: "By Bus", sub: "Bus 63/67 · Lehrerstraße stop" },
+              { icon: TrainFront, label: "By U-Bahn", sub: "U1 to Scharfreiterring" },
+              { icon: Bus, label: "By Bus", sub: "Bus 55" },
               { icon: Car, label: "By Car", sub: "Free parking available nearby" },
             ].map((t) => (
               <div key={t.label} className="rounded-3xl border border-navy-100/70 bg-white p-5 shadow-card">
@@ -100,15 +101,7 @@ export default async function VisitPage() {
         </Reveal>
 
         <Reveal delay={0.1}>
-          <div className="h-full min-h-[460px] overflow-hidden rounded-4xl border border-navy-100/70 shadow-lift">
-            <iframe
-              title="Christ Embassy Nürnberg location map"
-              src={mapSrc}
-              className="h-full min-h-[460px] w-full grayscale-[30%]"
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
-          </div>
+          <DirectionsMap src={mapSrc} href={directionsUrl} className="h-full min-h-[460px] shadow-lift" />
         </Reveal>
       </section>
     </>

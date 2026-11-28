@@ -1,3 +1,4 @@
+import DirectionsMap from "@/components/directions-map";
 import { MapPin, Mail, Phone, Youtube, Instagram, Facebook } from "lucide-react";
 import PageHero from "@/components/page-hero";
 import Reveal from "@/components/motion/reveal";
@@ -16,6 +17,7 @@ export default async function ContactPage() {
   const address1 = settings?.address_line1 || siteConfig.address.line1;
   const address2 = settings?.address_line2 || siteConfig.address.line2;
   const mapSrc = settings?.map_embed_src || siteConfig.mapEmbedSrc;
+  const directionsUrl = settings?.map_directions_url || siteConfig.mapDirectionsUrl;
   const socials = [
     { icon: Youtube, label: "YouTube", href: settings?.social_youtube || siteConfig.social.youtube },
     { icon: Instagram, label: "Instagram", href: settings?.social_instagram || siteConfig.social.instagram },
@@ -66,15 +68,7 @@ export default async function ContactPage() {
               </a>
             ))}
           </div>
-          <div className="overflow-hidden rounded-4xl border border-navy-100/70 shadow-card">
-            <iframe
-              title="Church location"
-              src={mapSrc}
-              className="h-72 w-full grayscale-[30%]"
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-            />
-          </div>
+          <DirectionsMap src={mapSrc} href={directionsUrl} className="h-72 shadow-card" />
         </Reveal>
         <Reveal delay={0.1} className="lg:col-span-3">
           <ContactForm />
