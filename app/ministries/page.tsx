@@ -12,7 +12,6 @@ const fallback = [
   { id: "1", name: "Children's Ministry", description: "Raising children in the love and knowledge of God.", image_url: null },
   { id: "2", name: "Teens Ministry", description: "Empowering teenagers to live for Christ.", image_url: null },
   { id: "3", name: "Youth Ministry", description: "Building passionate young people for God.", image_url: null },
-  { id: "5", name: "Men's Fellowship", description: "Building Godly men.", image_url: null },
   { id: "6", name: "Women's Fellowship", description: "Empowering women to fulfil their destiny.", image_url: null },
   { id: "7", name: "Choir", description: "Leading hearts in worship and praise.", image_url: null },
   { id: "8", name: "Media Team", description: "Spreading the Gospel through media.", image_url: null },
