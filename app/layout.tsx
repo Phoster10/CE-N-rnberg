@@ -3,6 +3,7 @@ import { Fraunces, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import Navbar from "@/components/navbar";
 import Footer from "@/components/footer";
+import PublicOnly from "@/components/public-only";
 import { siteConfig } from "@/lib/site-config";
 
 const sans = Plus_Jakarta_Sans({
@@ -63,11 +64,15 @@ export default function RootLayout({
         >
           Skip to content
         </a>
-        <Navbar />
+        <PublicOnly>
+          <Navbar />
+        </PublicOnly>
         <main id="main-content" className="flex-1">
           {children}
         </main>
-        <Footer />
+        <PublicOnly>
+          <Footer />
+        </PublicOnly>
       </body>
     </html>
   );

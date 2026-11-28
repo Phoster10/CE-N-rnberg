@@ -1,10 +1,9 @@
-import AdminCrudPanel from "@/components/admin/admin-crud-panel";
-import type { FieldConfig } from "@/components/admin/admin-crud-panel";
+import AdminCrudPanel, { type FieldConfig } from "@/components/admin/admin-crud-panel";
 
 const fields: FieldConfig[] = [
   { key: "title", label: "Title", type: "text", required: true },
-  { key: "body", label: "Body", type: "textarea", required: true },
-  { key: "is_active", label: "Active", type: "boolean" },
+  { key: "body", label: "Message", type: "textarea", required: true },
+  { key: "is_active", label: "Show on the website", type: "boolean" },
 ];
 
 export default function AnnouncementsAdminPage() {
@@ -12,8 +11,13 @@ export default function AnnouncementsAdminPage() {
     <AdminCrudPanel
       table="announcements"
       title="Announcements"
+      description="Short notices for the congregation. Switch one off to hide it without deleting it."
+      itemLabel="announcement"
       fields={fields}
-      columnsToShow={["title", "is_active"]}
+      titleKey="title"
+      subtitleKeys={["body"]}
+      toggleKey="is_active"
+      toggleLabel="Active"
     />
   );
 }

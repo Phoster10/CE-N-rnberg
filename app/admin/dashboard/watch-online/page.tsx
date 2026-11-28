@@ -1,20 +1,29 @@
 import AdminSingleRowForm from "@/components/admin/admin-single-row-form";
-import type { FieldConfig } from "@/components/admin/admin-crud-panel";
+import type { FieldConfig } from "@/components/admin/admin-ui";
 
 const fields: FieldConfig[] = [
-  { key: "is_live", label: "Currently Live", type: "boolean" },
   {
-    key: "youtube_embed_url",
-    label: "Facebook Live Embed URL",
-    type: "text",
-    helpText:
-      "On the live Facebook post, click ⋯ → Embed, and copy the URL from inside the src=\"...\" part of the embed code (looks like https://www.facebook.com/plugins/video.php?href=...). Paste just that URL here.",
+    section: "Live status",
+    key: "is_live",
+    label: "We're live right now",
+    type: "boolean",
+    helpText: "Shows the live player and a LIVE badge on the website. Remember to switch it off after the service.",
   },
   {
+    section: "Stream links",
+    key: "youtube_embed_url",
+    label: "Facebook Live embed URL",
+    type: "url",
+    placeholder: "https://www.facebook.com/plugins/video.php?href=…",
+    helpText:
+      "On the live Facebook post, click ⋯ → Embed, and copy only the URL inside src=\"…\" of the embed code.",
+  },
+  {
+    section: "Stream links",
     key: "zoom_link",
-    label: "Zoom Link",
-    type: "text",
-    helpText: "Opens Zoom in a new tab/app when clicked — it cannot be embedded to play inside the page like the Facebook stream can.",
+    label: "Zoom link",
+    type: "url",
+    helpText: "Opens Zoom in a new tab or the Zoom app. Zoom can't be played inside the page like Facebook can.",
   },
 ];
 
@@ -22,7 +31,9 @@ export default function WatchOnlineAdminPage() {
   return (
     <AdminSingleRowForm
       table="watch_online_settings"
-      title="Watch Online Settings"
+      title="Watch Online"
+      description="Go live and manage the stream links on the Watch page."
+      previewHref="/watch"
       fields={fields}
       defaults={{ is_live: false, youtube_embed_url: null, zoom_link: null }}
     />

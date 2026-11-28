@@ -1,20 +1,30 @@
+import { Lock } from "lucide-react";
 import LoginForm from "./login-form";
 import Logo from "@/components/logo";
 
-export const metadata = { title: "Admin Login" };
+export const metadata = { title: "Admin Login", robots: { index: false, follow: false } };
 
 export default function AdminLoginPage() {
   return (
-    <div className="flex min-h-[80vh] items-center justify-center bg-navy-50/50 px-4 py-16">
-      <div className="w-full max-w-md rounded-2xl border border-navy-100 bg-white p-8 shadow-soft">
-        <div className="flex flex-col items-center text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-navy-gradient">
-            <Logo className="h-9 w-9" />
-          </span>
-          <h1 className="mt-4 font-display text-xl font-semibold text-navy-900">Admin Login</h1>
-          <p className="mt-1 text-sm text-navy-500">Sign in to manage Christ Embassy Nürnberg&apos;s website.</p>
+    <div className="relative flex min-h-[85vh] items-center justify-center overflow-hidden bg-[#f5f6fa] px-4 py-16">
+      <div className="dot-grid pointer-events-none absolute inset-0 opacity-60" />
+      <div className="relative w-full max-w-md">
+        <div className="admin-card overflow-hidden">
+          <div className="relative bg-navy-gradient px-8 pb-8 pt-10 text-center text-white">
+            <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-gold-400/25 blur-3xl" />
+            <span className="relative mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20">
+              <Logo className="h-10 w-10" />
+            </span>
+            <h1 className="relative mt-4 font-display text-2xl font-semibold">Welcome back</h1>
+            <p className="relative mt-1 text-sm text-white/65">Sign in to manage the Christ Embassy Nürnberg website.</p>
+          </div>
+          <div className="px-8 pb-8">
+            <LoginForm />
+          </div>
         </div>
-        <LoginForm />
+        <p className="mt-5 flex items-center justify-center gap-1.5 text-xs text-navy-400">
+          <Lock className="h-3.5 w-3.5" /> Only approved church administrators can sign in.
+        </p>
       </div>
     </div>
   );

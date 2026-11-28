@@ -101,3 +101,31 @@ summary:focus-visible {
 .field-label {
   @apply mb-1.5 block text-sm font-medium text-navy-700;
 }
+
+/* ---------- Admin dashboard ---------- */
+.btn-admin-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-navy-900 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-navy-700 disabled:pointer-events-none disabled:opacity-60;
+}
+.btn-admin-gold {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gold-gradient px-4 py-2.5 text-sm font-semibold text-navy-950 shadow-sm transition-[filter] hover:brightness-105 disabled:pointer-events-none disabled:opacity-60;
+}
+.btn-admin-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl border border-navy-100 bg-white px-4 py-2.5 text-sm font-medium text-navy-700 shadow-sm transition-colors hover:border-navy-200 hover:bg-navy-50/60 disabled:pointer-events-none disabled:opacity-60;
+}
+.btn-admin-danger {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-red-700 disabled:pointer-events-none disabled:opacity-60;
+}
+.btn-admin-ghost {
+  @apply inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-navy-600 transition-colors hover:bg-navy-50 hover:text-navy-900;
+}
+.admin-card {
+  @apply rounded-2xl border border-navy-100/80 bg-white shadow-[0_1px_2px_rgba(16,26,63,0.04),0_8px_24px_-12px_rgba(16,26,63,0.08)];
+}
+@keyframes admin-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes drawer-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}

@@ -1,8 +1,8 @@
-import AdminCrudPanel from "@/components/admin/admin-crud-panel";
-import type { FieldConfig } from "@/components/admin/admin-crud-panel";
+import AdminCrudPanel, { type FieldConfig } from "@/components/admin/admin-crud-panel";
+import { PageHeader } from "@/components/admin/admin-ui";
 
 const albumFields: FieldConfig[] = [
-  { key: "title", label: "Album Title", type: "text", required: true },
+  { key: "title", label: "Album name", type: "text", required: true },
   {
     key: "category",
     label: "Category",
@@ -21,36 +21,44 @@ const albumFields: FieldConfig[] = [
 ];
 
 const itemFields: FieldConfig[] = [
+  { key: "url", label: "Photo or video", type: "image", required: true, allowVideo: true },
+  { key: "caption", label: "Caption", type: "text", placeholder: "Optional" },
   {
-    key: "media_type",
-    label: "Media Type",
-    type: "select",
-    required: true,
-    options: [
-      { label: "Image", value: "image" },
-      { label: "Video", value: "video" },
-    ],
+    key: "album_id",
+    label: "Album",
+    type: "relation",
+    relation: { table: "gallery_albums", labelKey: "title" },
+    helpText: "Optional. Groups it with other photos.",
   },
-  { key: "url", label: "Image / Video File", type: "image", helpText: "Upload a JPG, PNG, WEBP, GIF, or MP4 (max 10MB)." },
-  { key: "caption", label: "Caption", type: "text" },
-  { key: "album_id", label: "Album ID (optional)", type: "text", helpText: "Paste an album's ID from the table above to group it." },
 ];
 
 export default function GalleryAdminPage() {
   return (
-    <div className="space-y-12">
-      <AdminCrudPanel
-        table="gallery_albums"
-        title="Gallery Albums"
-        fields={albumFields}
-        columnsToShow={["title", "category"]}
-      />
-      <AdminCrudPanel
-        table="gallery_items"
-        title="Gallery Photos & Videos"
-        fields={itemFields}
-        columnsToShow={["media_type", "caption"]}
-      />
+    <div>
+      <PageHeader title="Gallery" description="Photos and videos for the Gallery page. Create albums to group them." />
+      <div className="space-y-10">
+        <AdminCrudPanel
+          embedded
+          table="gallery_items"
+          title="Photos & videos"
+          itemLabel="photo"
+          fields={itemFields}
+          titleKey="caption"
+          subtitleKeys={["album_id"]}
+          imageKey="url"
+          mediaTypeKey="media_type"
+          layout="grid"
+        />
+        <AdminCrudPanel
+          embedded
+          table="gallery_albums"
+          title="Albums"
+          itemLabel="album"
+          fields={albumFields}
+          titleKey="title"
+          subtitleKeys={["category"]}
+        />
+      </div>
     </div>
   );
 }

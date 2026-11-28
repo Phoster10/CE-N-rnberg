@@ -1,239 +1,193 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { formatDistanceToNow } from "date-fns";
+import { CheckCircle2, ExternalLink, Loader2, RotateCcw, Save } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { revalidateSite } from "@/app/admin/revalidate-action";
-import { Loader2, Save, ImageOff } from "lucide-react";
-import type { FieldConfig } from "@/components/admin/admin-crud-panel";
+import { FieldRow, FormDirtyContext, PageHeader, useAdmin, type FieldConfig } from "@/components/admin/admin-ui";
+import { buildPayload } from "@/components/admin/form-utils";
 import { cn } from "@/lib/utils";
 
 type Row = Record<string, unknown>;
 
-const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
-const MAX_FILE_SIZE = 10 * 1024 * 1024;
-
 /**
  * For tables that only ever hold a single row (homepage_content,
  * about_content, new_here_content, site_settings, watch_online_settings):
- * loads that row (creating a default one if none exists yet) and renders a
- * plain edit form instead of a list+modal.
+ * loads that row (creating a default one if none exists yet) and renders it
+ * as a sectioned form with a sticky save bar.
  */
 export default function AdminSingleRowForm({
   table,
   title,
+  description,
   fields,
   defaults,
+  previewHref,
 }: {
   table: string;
   title: string;
+  description?: string;
   fields: FieldConfig[];
   defaults: Row;
+  /** Public page this content appears on, for a "View page" link. */
+  previewHref?: string;
 }) {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
+  const { toast } = useAdmin();
   const [row, setRow] = useState<Row | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [savedAt, setSavedAt] = useState<number | null>(null);
-  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
-  // Tracks image fields the admin explicitly cleared in the current form,
-  // so "Save" removes the photo instead of leaving the old URL in place.
-  const [removedImageKeys, setRemovedImageKeys] = useState<Set<string>>(new Set());
+  const [dirty, setDirty] = useState(false);
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+  // Bumping this remounts the form so it shows freshly saved / reset values.
+  const [formKey, setFormKey] = useState(0);
 
   const load = useCallback(async () => {
-    setLoading(true);
     const { data, error } = await supabase.from(table).select("*").limit(1).maybeSingle();
-    if (error) {
-      setError(error.message);
-    } else if (!data) {
-      const { data: created, error: insertError } = await supabase
-        .from(table)
-        .insert(defaults)
-        .select()
-        .single();
-      if (insertError) setError(insertError.message);
-      else setRow(created);
-    } else {
-      setRow(data);
-    }
-    setLoading(false);
+    if (error) return setLoadError(error.message);
+    if (data) return setRow(data);
+    const { data: created, error: insertError } = await supabase.from(table).insert(defaults).select().single();
+    if (insertError) setLoadError(insertError.message);
+    else setRow(created);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [table]);
+  }, [supabase, table]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  // Warn before leaving the page with unsaved edits.
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  const markDirty = useCallback(() => setDirty(true), []);
+
+  const sections = useMemo(() => {
+    const map = new Map<string, FieldConfig[]>();
+    for (const f of fields) {
+      const name = f.section ?? "";
+      map.set(name, [...(map.get(name) ?? []), f]);
+    }
+    return [...map.entries()];
+  }, [fields]);
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!row) return;
     setSaving(true);
-    setError(null);
-
-    const formEl = e.currentTarget;
-    const payload: Row = {};
-
-    for (const field of fields) {
-      if (field.type === "image") continue;
-      const el = formEl.elements.namedItem(field.key) as HTMLInputElement | HTMLTextAreaElement | null;
-      if (!el) continue;
-      if (field.type === "boolean") payload[field.key] = (el as HTMLInputElement).checked;
-      else payload[field.key] = el.value === "" ? null : el.value;
+    try {
+      const payload = await buildPayload({ form: e.currentTarget, fields, supabase, table });
+      const { data, error } = await supabase.from(table).update(payload).eq("id", row.id as string).select().single();
+      if (error) throw new Error(error.message);
+      setRow(data);
+      setDirty(false);
+      setSavedAt(new Date());
+      setFormKey((k) => k + 1);
+      toast("Saved — the website is updated.");
+      await revalidateSite();
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "Couldn't save.", "error");
+    } finally {
+      setSaving(false);
     }
-
-    for (const field of fields.filter((f) => f.type === "image")) {
-      const fileInput = formEl.elements.namedItem(field.key) as HTMLInputElement | null;
-      const file = fileInput?.files?.[0];
-      if (file) {
-        if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-          setError("Only JPG, PNG, WEBP, or GIF images are allowed.");
-          setSaving(false);
-          return;
-        }
-        if (file.size > MAX_FILE_SIZE) {
-          setError("File is too large — max size is 10MB.");
-          setSaving(false);
-          return;
-        }
-        setUploadingKey(field.key);
-        const bucket = field.bucket ?? "public-media";
-        const path = `${table}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
-        const { error: uploadError } = await supabase.storage.from(bucket).upload(path, file);
-        setUploadingKey(null);
-        if (uploadError) {
-          setError(uploadError.message);
-          setSaving(false);
-          return;
-        }
-        const { data } = supabase.storage.from(bucket).getPublicUrl(path);
-        payload[field.key] = data.publicUrl;
-      } else if (removedImageKeys.has(field.key)) {
-        payload[field.key] = null;
-      }
-    }
-
-    const { error } = await supabase.from(table).update(payload).eq("id", row.id as string);
-    setSaving(false);
-    if (error) {
-      setError(error.message);
-      return;
-    }
-    setSavedAt(Date.now());
-    setRemovedImageKeys(new Set());
-    load();
-    await revalidateSite();
   };
 
-  if (loading) {
+  const reset = () => {
+    setDirty(false);
+    setFormKey((k) => k + 1);
+  };
+
+  const viewLink = previewHref && (
+    <a href={previewHref} target="_blank" rel="noreferrer" className="btn-admin-secondary">
+      <ExternalLink className="h-4 w-4" /> View page
+    </a>
+  );
+
+  if (loadError) {
     return (
-      <div className="flex items-center gap-2 p-10 text-navy-400">
-        <Loader2 className="h-5 w-5 animate-spin" /> Loading...
+      <div>
+        <PageHeader title={title} description={description} />
+        <div className="admin-card px-6 py-5 text-sm text-red-700">Couldn&apos;t load this page&apos;s content: {loadError}</div>
+      </div>
+    );
+  }
+
+  if (!row) {
+    return (
+      <div>
+        <PageHeader title={title} description={description} actions={viewLink} />
+        <div className="max-w-3xl space-y-6">
+          {[0, 1].map((i) => (
+            <div key={i} className="admin-card space-y-4 p-6">
+              <div className="h-4 w-40 animate-pulse rounded bg-navy-50" />
+              <div className="h-10 animate-pulse rounded-xl bg-navy-50/70" />
+              <div className="h-24 animate-pulse rounded-xl bg-navy-50/70" />
+            </div>
+          ))}
+        </div>
       </div>
     );
   }
 
   return (
     <div>
-      <h1 className="mb-6 font-display text-2xl font-semibold text-navy-900">{title}</h1>
+      <PageHeader title={title} description={description} actions={viewLink} />
 
-      {error && <div className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
-      {savedAt && <div className="mb-4 rounded-lg bg-green-50 px-4 py-3 text-sm text-green-700">Saved.</div>}
-
-      <form
-        onSubmit={handleSubmit}
-        className="max-w-2xl space-y-5 rounded-2xl border border-navy-100 bg-white p-6 shadow-card"
-      >
-        {fields.map((field) => {
-          const currentImageUrl = row?.[field.key] as string | undefined;
-          const isRemoved = removedImageKeys.has(field.key);
-
-          return (
-            <div key={field.key}>
-              {field.type !== "boolean" && (
-                <label htmlFor={field.key} className="mb-1.5 block text-sm font-medium text-navy-700">
-                  {field.label}
-                </label>
-              )}
-              {field.type === "image" ? (
-                <>
-                  <input
-                    id={field.key}
-                    name={field.key}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp,image/gif"
-                    onChange={() =>
-                      setRemovedImageKeys((prev) => {
-                        const next = new Set(prev);
-                        next.delete(field.key);
-                        return next;
-                      })
-                    }
-                    className="w-full rounded-xl border border-navy-200 px-4 py-2.5 text-sm file:mr-3 file:rounded-full file:border-0 file:bg-navy-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold"
-                  />
-                  {uploadingKey === field.key && <p className="mt-1 text-xs text-navy-400">Uploading...</p>}
-                  {currentImageUrl && !isRemoved ? (
-                    <div className="mt-2 flex items-center gap-3">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={currentImageUrl} alt="" className="h-24 w-40 rounded-lg object-cover" />
-                      <button
-                        type="button"
-                        onClick={() => setRemovedImageKeys((prev) => new Set(prev).add(field.key))}
-                        className="flex items-center gap-1.5 rounded-full border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
-                      >
-                        <ImageOff className="h-3.5 w-3.5" /> Remove photo
-                      </button>
-                    </div>
-                  ) : isRemoved ? (
-                    <p className="mt-2 text-xs font-medium text-red-600">Photo will be removed when you save.</p>
-                  ) : (
-                    <p className="mt-2 text-xs text-navy-400">No image set yet — a styled placeholder shows on the site.</p>
-                  )}
-                </>
-              ) : field.type === "textarea" ? (
-                <textarea
-                  id={field.key}
-                  name={field.key}
-                  rows={4}
-                  defaultValue={(row?.[field.key] as string) ?? ""}
-                  className="w-full rounded-xl border border-navy-200 px-4 py-2.5 text-sm focus:border-gold-500 focus:outline-none"
-                />
-              ) : field.type === "boolean" ? (
-                <label className="flex items-center gap-2 text-sm font-medium text-navy-700">
-                  <input
-                    id={field.key}
-                    name={field.key}
-                    type="checkbox"
-                    defaultChecked={Boolean(row?.[field.key])}
-                    className="h-4 w-4 accent-gold-500"
-                  />
-                  {field.label}
-                </label>
-              ) : (
-                <input
-                  id={field.key}
-                  name={field.key}
-                  type="text"
-                  defaultValue={(row?.[field.key] as string) ?? ""}
-                  className="w-full rounded-xl border border-navy-200 px-4 py-2.5 text-sm focus:border-gold-500 focus:outline-none"
-                />
-              )}
-              {field.helpText && <p className="mt-1 text-xs text-navy-400">{field.helpText}</p>}
+      <FormDirtyContext.Provider value={markDirty}>
+      <form key={formKey} onSubmit={handleSubmit} onChange={() => setDirty(true)} className="max-w-3xl space-y-6 pb-24">
+        {sections.map(([name, sectionFields]) => (
+          <fieldset key={name || "main"} className="admin-card p-5 sm:p-6">
+            {name && <legend className="sr-only">{name}</legend>}
+            {name && <h2 className="mb-5 border-b border-navy-50 pb-3 font-display text-base font-semibold text-navy-900">{name}</h2>}
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+              {sectionFields.map((field) => (
+                <FieldRow key={field.key} field={field} value={row[field.key]} />
+              ))}
             </div>
-          );
-        })}
+          </fieldset>
+        ))}
 
-        <button
-          type="submit"
-          disabled={saving}
-          className={cn(
-            "flex items-center gap-2 rounded-full bg-gold-gradient px-5 py-2.5 text-sm font-semibold text-navy-900",
-            saving && "opacity-60"
-          )}
-        >
-          <Save className="h-4 w-4" />
-          {saving ? "Saving..." : "Save Changes"}
-        </button>
+        {/* Sticky save bar */}
+        <div className="sticky bottom-4 z-20">
+          <div
+            className={cn(
+              "flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-soft backdrop-blur transition-colors sm:px-5",
+              dirty ? "border-gold-200 bg-white/95" : "border-navy-100 bg-white/90"
+            )}
+          >
+            <p className="flex items-center gap-2 text-sm text-navy-500">
+              {dirty ? (
+                <>
+                  <span className="h-2 w-2 rounded-full bg-gold-500" /> Unsaved changes
+                </>
+              ) : savedAt ? (
+                <>
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Saved {formatDistanceToNow(savedAt, { addSuffix: true })}
+                </>
+              ) : (
+                "All changes saved"
+              )}
+            </p>
+            <div className="flex gap-2">
+              {dirty && (
+                <button type="button" onClick={reset} className="btn-admin-secondary">
+                  <RotateCcw className="h-4 w-4" /> <span className="hidden sm:inline">Discard</span>
+                </button>
+              )}
+              <button type="submit" disabled={saving || !dirty} className="btn-admin-primary">
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                {saving ? "Saving…" : "Save changes"}
+              </button>
+            </div>
+          </div>
+        </div>
       </form>
+      </FormDirtyContext.Provider>
     </div>
   );
 }

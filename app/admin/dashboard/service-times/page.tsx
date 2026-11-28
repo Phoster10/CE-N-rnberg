@@ -1,13 +1,13 @@
-import AdminCrudPanel from "@/components/admin/admin-crud-panel";
-import type { FieldConfig } from "@/components/admin/admin-crud-panel";
+import AdminCrudPanel, { type FieldConfig } from "@/components/admin/admin-crud-panel";
 
 const fields: FieldConfig[] = [
-  { key: "label", label: "Label", type: "text", required: true },
+  { key: "label", label: "Service name", type: "text", required: true, placeholder: "e.g. Sunday Service" },
   {
     key: "day_of_week",
-    label: "Day of Week",
+    label: "Day",
     type: "select",
     required: true,
+    width: "half",
     options: [
       { label: "Sunday", value: "0" },
       { label: "Monday", value: "1" },
@@ -18,8 +18,13 @@ const fields: FieldConfig[] = [
       { label: "Saturday", value: "6" },
     ],
   },
-  { key: "time", label: "Time (24h, e.g. 10:00)", type: "text", required: true },
-  { key: "is_next_feature", label: "Feature as next service", type: "boolean" },
+  { key: "time", label: "Start time", type: "time", required: true, width: "half" },
+  {
+    key: "is_next_feature",
+    label: "Feature in the homepage countdown",
+    type: "boolean",
+    helpText: "The homepage counts down to the next featured service.",
+  },
 ];
 
 export default function ServiceTimesAdminPage() {
@@ -27,10 +32,15 @@ export default function ServiceTimesAdminPage() {
     <AdminCrudPanel
       table="service_times"
       title="Service Times"
+      description="Weekly recurring services, shown across the website and in the homepage countdown."
+      itemLabel="service"
       fields={fields}
       orderBy="day_of_week"
       orderAscending
-      columnsToShow={["label", "day_of_week", "time"]}
+      titleKey="label"
+      subtitleKeys={["day_of_week", "time"]}
+      toggleKey="is_next_feature"
+      toggleLabel="Featured"
     />
   );
 }

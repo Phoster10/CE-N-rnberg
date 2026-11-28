@@ -1,31 +1,35 @@
 import AdminSingleRowForm from "@/components/admin/admin-single-row-form";
-import type { FieldConfig } from "@/components/admin/admin-crud-panel";
+import type { FieldConfig } from "@/components/admin/admin-ui";
 
 const fields: FieldConfig[] = [
-  { key: "hero_heading", label: "Hero Heading", type: "text" },
-  { key: "hero_subheading", label: "Hero Subheading", type: "text" },
+  { section: "Hero banner", key: "hero_heading", label: "Heading", type: "text" },
+  { section: "Hero banner", key: "hero_subheading", label: "Subheading", type: "text" },
   {
+    section: "Hero banner",
     key: "hero_image_url",
-    label: "Hero Background Image",
+    label: "Background image",
     type: "image",
     helpText: "Shows behind the hero text. Leave empty to keep the navy gradient background.",
   },
-  { key: "welcome_message", label: "Welcome Message", type: "textarea" },
+  { section: "Welcome section", key: "welcome_message", label: "Welcome message", type: "textarea" },
   {
+    section: "Welcome section",
     key: "welcome_image_url",
-    label: "Welcome Section Photo",
+    label: "Photo",
     type: "image",
-    helpText: "Shown next to the memory verse card in the welcome section.",
+    helpText: "Shown next to the memory verse card.",
   },
-  { key: "memory_verse_text", label: "Memory Verse Text", type: "textarea" },
-  { key: "memory_verse_reference", label: "Memory Verse Reference", type: "text" },
+  { section: "Memory verse", key: "memory_verse_text", label: "Verse", type: "textarea", rows: 3 },
+  { section: "Memory verse", key: "memory_verse_reference", label: "Reference", type: "text", placeholder: "e.g. Philippians 4:13" },
 ];
 
 export default function HomepageAdminPage() {
   return (
     <AdminSingleRowForm
       table="homepage_content"
-      title="Homepage Content"
+      title="Homepage"
+      description="The first thing visitors see. Changes go live as soon as you save."
+      previewHref="/"
       fields={fields}
       defaults={{
         hero_heading: "Welcome to Christ Embassy Nürnberg",

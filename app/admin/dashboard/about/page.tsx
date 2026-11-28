@@ -1,21 +1,23 @@
 import AdminSingleRowForm from "@/components/admin/admin-single-row-form";
-import type { FieldConfig } from "@/components/admin/admin-crud-panel";
+import type { FieldConfig } from "@/components/admin/admin-ui";
 
 const fields: FieldConfig[] = [
-  { key: "who_we_are_text", label: "\"Who We Are\" Paragraph", type: "textarea" },
-  { key: "portrait_image_url", label: "Pastor / Portrait Photo", type: "image", helpText: "Shown next to the \"Who We Are\" text." },
-  { key: "vision_text", label: "Our Vision", type: "textarea" },
-  { key: "mission_text", label: "Our Mission", type: "textarea" },
-  { key: "values_text", label: "Our Core Values", type: "textarea" },
-  { key: "believe_text", label: "\"What We Believe\" Paragraph", type: "textarea" },
-  { key: "congregation_image_url", label: "Congregation Photo", type: "image", helpText: "Shown next to the \"What We Believe\" text." },
+  { section: "Who we are", key: "who_we_are_text", label: "Introduction", type: "textarea", rows: 6 },
+  { section: "Who we are", key: "portrait_image_url", label: "Pastor / portrait photo", type: "image", helpText: "Shown next to the introduction." },
+  { section: "Vision, mission & values", key: "vision_text", label: "Our vision", type: "textarea", rows: 3 },
+  { section: "Vision, mission & values", key: "mission_text", label: "Our mission", type: "textarea", rows: 3 },
+  { section: "Vision, mission & values", key: "values_text", label: "Our core values", type: "textarea", rows: 3 },
+  { section: "What we believe", key: "believe_text", label: "Statement of belief", type: "textarea", rows: 6 },
+  { section: "What we believe", key: "congregation_image_url", label: "Congregation photo", type: "image", helpText: "Shown next to the statement." },
 ];
 
 export default function AboutAdminPage() {
   return (
     <AdminSingleRowForm
       table="about_content"
-      title="About Us Page"
+      title="About Us"
+      description="Text and photos for the About Us page."
+      previewHref="/about"
       fields={fields}
       defaults={{
         who_we_are_text: "",

@@ -1,11 +1,10 @@
-import AdminCrudPanel from "@/components/admin/admin-crud-panel";
-import type { FieldConfig } from "@/components/admin/admin-crud-panel";
+import AdminCrudPanel, { type FieldConfig } from "@/components/admin/admin-crud-panel";
 
 const fields: FieldConfig[] = [
-  { key: "name", label: "Name", type: "text", required: true },
+  { key: "name", label: "Ministry name", type: "text", required: true },
   { key: "description", label: "Description", type: "textarea" },
-  { key: "image_url", label: "Image", type: "image" },
-  { key: "sort_order", label: "Sort Order", type: "number" },
+  { key: "image_url", label: "Photo", type: "image" },
+  { key: "sort_order", label: "Position", type: "number", placeholder: "0", helpText: "Lower numbers appear first on the Ministries page." },
 ];
 
 export default function MinistriesAdminPage() {
@@ -13,10 +12,14 @@ export default function MinistriesAdminPage() {
     <AdminCrudPanel
       table="ministries"
       title="Ministries"
+      description="The ministries and departments listed on the Ministries page."
+      itemLabel="ministry"
       fields={fields}
       orderBy="sort_order"
       orderAscending
-      columnsToShow={["name", "sort_order"]}
+      titleKey="name"
+      subtitleKeys={["description"]}
+      imageKey="image_url"
     />
   );
 }

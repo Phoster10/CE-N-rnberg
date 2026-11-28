@@ -1,432 +1,422 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { format } from "date-fns";
+import { ImageIcon, Inbox, Loader2, Pencil, Plus, Search, Trash2, Video, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { revalidateSite } from "@/app/admin/revalidate-action";
-import { Plus, Pencil, Trash2, X, Loader2, ImageOff } from "lucide-react";
+import {
+  EmptyState,
+  FieldRow,
+  FormDirtyContext,
+  PageHeader,
+  Pill,
+  SkeletonRows,
+  Switch,
+  useAdmin,
+  type FieldConfig,
+  type Option,
+} from "@/components/admin/admin-ui";
+import { buildPayload, loadRelationOptions } from "@/components/admin/form-utils";
 import { cn } from "@/lib/utils";
 
-export type FieldType = "text" | "textarea" | "datetime" | "date" | "boolean" | "number" | "select" | "image";
-
-export type FieldConfig = {
-  key: string;
-  label: string;
-  type: FieldType;
-  options?: { label: string; value: string }[];
-  required?: boolean;
-  bucket?: string;
-  helpText?: string;
-};
+export type { FieldConfig, FieldType } from "@/components/admin/admin-ui";
 
 type Row = Record<string, unknown>;
-
-const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "video/mp4"];
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10MB, matches the storage bucket limit
 
 export default function AdminCrudPanel({
   table,
   title,
+  description,
   fields,
   orderBy = "created_at",
   orderAscending = false,
-  columnsToShow,
+  titleKey,
+  subtitleKeys = [],
+  imageKey,
+  toggleKey,
+  toggleLabel = "Published",
+  mediaTypeKey,
+  itemLabel = "item",
+  layout = "list",
+  embedded = false,
 }: {
   table: string;
   title: string;
+  description?: string;
   fields: FieldConfig[];
   orderBy?: string;
   orderAscending?: boolean;
-  columnsToShow?: string[];
+  /** Column shown as each row's headline (defaults to the first field). */
+  titleKey?: string;
+  /** Columns shown as small metadata under the headline. */
+  subtitleKeys?: string[];
+  /** Image column used as a thumbnail. */
+  imageKey?: string;
+  /** Boolean column that gets an inline on/off switch on each row. */
+  toggleKey?: string;
+  toggleLabel?: string;
+  /** Column that's set to "image"/"video" automatically from the uploaded file. */
+  mediaTypeKey?: string;
+  /** Singular noun for buttons and messages, e.g. "event". */
+  itemLabel?: string;
+  layout?: "list" | "grid";
+  /** Renders a smaller heading when several panels share a page. */
+  embedded?: boolean;
 }) {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
+  const { toast, confirm } = useAdmin();
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<Row | null>(null);
-  const [formOpen, setFormOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
-  // Tracks image fields the admin explicitly cleared in the current form,
-  // so "Save" removes the photo instead of leaving the old URL in place.
-  const [removedImageKeys, setRemovedImageKeys] = useState<Set<string>>(new Set());
+  const [formError, setFormError] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+  const [relationOptions, setRelationOptions] = useState<Record<string, Option[]>>({});
+
+  const markDirty = useCallback(() => setDirty(true), []);
+
+  const headKey = titleKey ?? fields[0].key;
+  const fieldByKey = useMemo(() => Object.fromEntries(fields.map((f) => [f.key, f])), [fields]);
 
   const load = useCallback(async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from(table)
-      .select("*")
-      .order(orderBy, { ascending: orderAscending });
-    if (error) setError(error.message);
+    const { data, error } = await supabase.from(table).select("*").order(orderBy, { ascending: orderAscending });
+    if (error) toast(`Couldn't load ${title.toLowerCase()}: ${error.message}`, "error");
     else setRows(data ?? []);
     setLoading(false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [table, orderBy, orderAscending]);
+  }, [supabase, table, orderBy, orderAscending, title, toast]);
 
   useEffect(() => {
     load();
-  }, [load]);
+    loadRelationOptions(supabase, fields).then(setRelationOptions);
+  }, [load, supabase, fields]);
 
-  const displayCols = columnsToShow ?? fields.slice(0, 3).map((f) => f.key);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return rows;
+    return rows.filter((r) =>
+      fields.some((f) => f.type !== "image" && String(r[f.key] ?? "").toLowerCase().includes(q))
+    );
+  }, [rows, query, fields]);
 
-  const openCreate = () => {
-    setEditing(null);
-    setRemovedImageKeys(new Set());
-    setFormOpen(true);
-  };
-
-  const openEdit = (row: Row) => {
+  const openDrawer = (row: Row | null) => {
     setEditing(row);
-    setRemovedImageKeys(new Set());
-    setFormOpen(true);
+    setFormError(null);
+    setDirty(false);
+    setDrawerOpen(true);
+    // Album lists etc. may have changed in another panel on the same page.
+    loadRelationOptions(supabase, fields).then(setRelationOptions);
   };
+
+  const closeDrawer = useCallback(async () => {
+    if (dirty && !(await confirm({ title: "Discard changes?", message: "You have unsaved changes in this form.", confirmLabel: "Discard", danger: true }))) return;
+    setDrawerOpen(false);
+    setEditing(null);
+  }, [dirty, confirm]);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector("[role=alertdialog]")) closeDrawer();
+    };
+    window.addEventListener("keydown", onKey);
+    document.body.style.overflow = "hidden";
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.body.style.overflow = "";
+    };
+  }, [drawerOpen, closeDrawer]);
 
   const handleDelete = async (row: Row) => {
-    if (!confirm("Delete this item? This cannot be undone.")) return;
+    const name = String(row[headKey] ?? `this ${itemLabel}`);
+    const ok = await confirm({
+      title: `Delete ${itemLabel}?`,
+      message: `"${truncate(name, 60)}" will be permanently removed from the website.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
     const { error } = await supabase.from(table).delete().eq("id", row.id as string);
-    if (error) setError(error.message);
-    else {
-      load();
-      await revalidateSite();
+    if (error) return toast(`Couldn't delete: ${error.message}`, "error");
+    setRows((all) => all.filter((r) => r.id !== row.id));
+    if (drawerOpen) {
+      setDrawerOpen(false);
+      setEditing(null);
     }
+    toast(`${capitalize(itemLabel)} deleted.`);
+    await revalidateSite();
   };
 
-  const handleUpload = async (file: File, field: FieldConfig): Promise<string | null> => {
-    if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
-      setError("Only JPG, PNG, WEBP, GIF, or MP4 files are allowed.");
-      return null;
-    }
-    if (file.size > MAX_FILE_SIZE) {
-      setError("File is too large — max size is 10MB.");
-      return null;
-    }
-    setUploadingKey(field.key);
-    const bucket = field.bucket ?? "public-media";
-    const path = `${table}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
-    const { error: uploadError } = await supabase.storage.from(bucket).upload(path, file);
-    setUploadingKey(null);
-    if (uploadError) {
-      setError(uploadError.message);
-      return null;
-    }
-    const { data } = supabase.storage.from(bucket).getPublicUrl(path);
-    return data.publicUrl;
+  const handleToggle = async (row: Row, value: boolean) => {
+    if (!toggleKey) return;
+    setTogglingId(row.id as string);
+    const { error } = await supabase.from(table).update({ [toggleKey]: value }).eq("id", row.id as string);
+    setTogglingId(null);
+    if (error) return toast(`Couldn't update: ${error.message}`, "error");
+    setRows((all) => all.map((r) => (r.id === row.id ? { ...r, [toggleKey]: value } : r)));
+    toast(value ? `${capitalize(itemLabel)} is now live on the site.` : `${capitalize(itemLabel)} hidden from the site.`);
+    await revalidateSite();
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setSaving(true);
-    setError(null);
+    setFormError(null);
+    try {
+      const form = e.currentTarget;
+      const payload = await buildPayload({ form, fields, supabase, table });
 
-    const formEl = e.currentTarget;
-    const payload: Row = {};
-
-    for (const field of fields) {
-      if (field.type === "image") continue; // handled separately below
-      const el = formEl.elements.namedItem(field.key) as HTMLInputElement | HTMLTextAreaElement | null;
-      if (!el) continue;
-      if (field.type === "boolean") {
-        payload[field.key] = (el as HTMLInputElement).checked;
-      } else if (field.type === "number") {
-        payload[field.key] = el.value === "" ? null : Number(el.value);
-      } else {
-        payload[field.key] = el.value === "" ? null : el.value;
+      for (const f of fields.filter((f) => f.type === "image" && f.required)) {
+        if (!(payload[f.key] ?? editing?.[f.key])) throw new Error(`Please add a file for "${f.label}".`);
       }
-    }
-
-    // Handle image fields: a newly chosen file wins; otherwise an explicit
-    // "Remove photo" click clears the field; otherwise keep the existing URL.
-    for (const field of fields.filter((f) => f.type === "image")) {
-      const fileInput = formEl.elements.namedItem(field.key) as HTMLInputElement | null;
-      const file = fileInput?.files?.[0];
-      if (file) {
-        const url = await handleUpload(file, field);
-        if (url) payload[field.key] = url;
-      } else if (removedImageKeys.has(field.key)) {
-        payload[field.key] = null;
-      } else if (editing) {
-        payload[field.key] = editing[field.key] ?? null;
+      if (mediaTypeKey) {
+        const mediaField = fields.find((f) => f.type === "image" && f.allowVideo);
+        const file = mediaField && (form.elements.namedItem(mediaField.key) as HTMLInputElement | null)?.files?.[0];
+        if (file) payload[mediaTypeKey] = file.type.startsWith("video/") ? "video" : "image";
       }
+
+      const result = editing
+        ? await supabase.from(table).update(payload).eq("id", editing.id as string)
+        : await supabase.from(table).insert(payload);
+      if (result.error) throw new Error(result.error.message);
+
+      setDrawerOpen(false);
+      setEditing(null);
+      toast(editing ? "Changes saved." : `${capitalize(itemLabel)} created.`);
+      await load();
+      await revalidateSite();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Something went wrong.");
+    } finally {
+      setSaving(false);
     }
-
-    const result = editing
-      ? await supabase.from(table).update(payload).eq("id", editing.id as string)
-      : await supabase.from(table).insert(payload);
-
-    setSaving(false);
-
-    if (result.error) {
-      setError(result.error.message);
-      return;
-    }
-
-    setFormOpen(false);
-    setEditing(null);
-    setRemovedImageKeys(new Set());
-    load();
-    await revalidateSite();
   };
 
-  return (
-    <div>
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="font-display text-2xl font-semibold text-navy-900">{title}</h1>
-        <button
-          onClick={openCreate}
-          className="flex items-center gap-2 rounded-full bg-gold-gradient px-4 py-2.5 text-sm font-semibold text-navy-900 shadow-glow"
-        >
-          <Plus className="h-4 w-4" /> Add New
-        </button>
-      </div>
+  /* ---------------- rendering helpers ---------------- */
 
-      {error && (
-        <div className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-          <button className="ml-3 underline" onClick={() => setError(null)}>
-            Dismiss
-          </button>
+  const displayValue = (key: string, value: unknown): string => {
+    const field = fieldByKey[key];
+    if (value === null || value === undefined || value === "") return "";
+    if (field?.type === "select") return field.options?.find((o) => o.value === String(value))?.label ?? String(value);
+    if (field?.type === "relation") return relationOptions[key]?.find((o) => o.value === value)?.label ?? "";
+    if (field?.type === "datetime") return safeFormat(value as string, "EEE d MMM yyyy · HH:mm");
+    if (field?.type === "date") return safeFormat(value as string, "EEE d MMM yyyy");
+    if (field?.type === "time") return String(value).slice(0, 5);
+    if (field?.type === "boolean") return value ? field.label : "";
+    return String(value);
+  };
+
+  const Thumb = ({ row, className }: { row: Row; className?: string }) => {
+    const url = imageKey ? (row[imageKey] as string | null) : null;
+    const isVideo = (mediaTypeKey && row[mediaTypeKey] === "video") || (url && /\.(mp4|webm|mov)(\?|$)/i.test(url));
+    if (!url)
+      return (
+        <span className={cn("flex items-center justify-center bg-navy-50 text-navy-300", className)}>
+          <ImageIcon className="h-5 w-5" />
+        </span>
+      );
+    if (isVideo)
+      return (
+        <span className={cn("relative block overflow-hidden bg-navy-900", className)}>
+          <video src={url} className="h-full w-full object-cover opacity-80" muted preload="metadata" />
+          <Video className="absolute left-1/2 top-1/2 h-5 w-5 -translate-x-1/2 -translate-y-1/2 text-white" />
+        </span>
+      );
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={url} alt="" loading="lazy" className={cn("object-cover", className)} />;
+  };
+
+  const meta = (row: Row) =>
+    subtitleKeys
+      .map((k) => displayValue(k, row[k]))
+      .filter(Boolean)
+      .join("  ·  ");
+
+  /* ---------------- render ---------------- */
+
+  const addButton = (
+    <button onClick={() => openDrawer(null)} className="btn-admin-gold">
+      <Plus className="h-4 w-4" /> New {itemLabel}
+    </button>
+  );
+
+  return (
+    <section>
+      {embedded ? (
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 className="font-display text-lg font-semibold text-navy-900">{title}</h2>
+            {description && <p className="mt-0.5 text-sm text-navy-500">{description}</p>}
+          </div>
+          {addButton}
         </div>
+      ) : (
+        <PageHeader title={title} description={description} actions={addButton} />
       )}
 
-      <div className="overflow-hidden rounded-2xl border border-navy-100 bg-white shadow-card">
-        {loading ? (
-          <div className="flex items-center justify-center gap-2 p-10 text-navy-400">
-            <Loader2 className="h-5 w-5 animate-spin" /> Loading...
+      <div className="admin-card overflow-hidden">
+        {/* Toolbar */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-navy-100/80 px-4 py-3 sm:px-5">
+          <div className="relative w-full max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-navy-300" />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Search ${title.toLowerCase()}…`}
+              aria-label={`Search ${title}`}
+              className="w-full rounded-lg border border-navy-100 bg-navy-50/40 py-2 pl-9 pr-3 text-sm placeholder:text-navy-300 focus:border-gold-500 focus:bg-white focus:outline-none"
+            />
           </div>
-        ) : rows.length === 0 ? (
-          <p className="p-10 text-center text-sm text-navy-400">
-            Nothing here yet. Click &ldquo;Add New&rdquo; to create the first entry.
+          <p className="text-xs font-medium text-navy-400">
+            {loading ? "Loading…" : query ? `${filtered.length} of ${rows.length}` : `${rows.length} total`}
           </p>
+        </div>
+
+        {loading ? (
+          <SkeletonRows />
+        ) : filtered.length === 0 ? (
+          query ? (
+            <EmptyState icon={Search} title="No matches" message={`Nothing matches "${query}".`} />
+          ) : (
+            <EmptyState
+              icon={Inbox}
+              title={`No ${title.toLowerCase()} yet`}
+              message={`Create the first ${itemLabel} and it will appear on the website.`}
+              action={addButton}
+            />
+          )
+        ) : layout === "grid" ? (
+          <div className="grid grid-cols-2 gap-4 p-4 sm:grid-cols-3 sm:p-5 xl:grid-cols-4">
+            {filtered.map((row) => (
+              <div key={row.id as string} className="group overflow-hidden rounded-xl border border-navy-100 bg-white transition-shadow hover:shadow-card">
+                <button onClick={() => openDrawer(row)} className="block w-full text-left" aria-label={`Edit ${String(row[headKey] ?? itemLabel)}`}>
+                  <Thumb row={row} className="aspect-[4/3] w-full" />
+                </button>
+                <div className="flex items-start justify-between gap-2 p-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-navy-800">{displayValue(headKey, row[headKey]) || <span className="text-navy-300">No caption</span>}</p>
+                    {meta(row) && <p className="mt-0.5 truncate text-xs text-navy-400">{meta(row)}</p>}
+                  </div>
+                  <RowActions onEdit={() => openDrawer(row)} onDelete={() => handleDelete(row)} />
+                </div>
+              </div>
+            ))}
+          </div>
         ) : (
-          <table className="w-full text-left text-sm">
-            <thead className="bg-navy-50 text-xs uppercase tracking-wide text-navy-500">
-              <tr>
-                {displayCols.map((c) => (
-                  <th key={c} className="px-5 py-3 font-semibold">
-                    {fields.find((f) => f.key === c)?.label ?? c}
-                  </th>
-                ))}
-                <th className="px-5 py-3 text-right font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-navy-50">
-              {rows.map((row) => (
-                <tr key={row.id as string}>
-                  {displayCols.map((c) => (
-                    <td key={c} className="max-w-xs truncate px-5 py-3 text-navy-700">
-                      {formatCell(row[c])}
-                    </td>
-                  ))}
-                  <td className="px-5 py-3 text-right">
-                    <div className="flex justify-end gap-2">
-                      <button
-                        onClick={() => openEdit(row)}
-                        className="rounded-lg p-2 text-navy-500 hover:bg-navy-50 hover:text-navy-900"
-                        aria-label="Edit"
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </button>
-                      <button
-                        onClick={() => handleDelete(row)}
-                        className="rounded-lg p-2 text-navy-500 hover:bg-red-50 hover:text-red-600"
-                        aria-label="Delete"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ul className="divide-y divide-navy-50">
+            {filtered.map((row) => (
+              <li key={row.id as string} className="group flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-navy-50/40 sm:px-5">
+                {imageKey && <Thumb row={row} className="h-12 w-12 shrink-0 rounded-lg" />}
+                <button onClick={() => openDrawer(row)} className="min-w-0 flex-1 text-left">
+                  <p className="truncate font-medium text-navy-900">{displayValue(headKey, row[headKey]) || "Untitled"}</p>
+                  {meta(row) && <p className="mt-0.5 truncate text-xs text-navy-400">{meta(row)}</p>}
+                </button>
+                {toggleKey && (
+                  <div className="hidden items-center gap-2 sm:flex">
+                    <Pill tone={row[toggleKey] ? "success" : "neutral"}>{row[toggleKey] ? toggleLabel : "Hidden"}</Pill>
+                    <Switch
+                      checked={Boolean(row[toggleKey])}
+                      disabled={togglingId === row.id}
+                      onChange={(v) => handleToggle(row, v)}
+                    />
+                  </div>
+                )}
+                <RowActions onEdit={() => openDrawer(row)} onDelete={() => handleDelete(row)} />
+              </li>
+            ))}
+          </ul>
         )}
       </div>
 
-      {formOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-navy-950/60 p-4">
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-6 shadow-soft">
-            <div className="mb-5 flex items-center justify-between">
-              <h2 className="font-display text-lg font-semibold text-navy-900">
-                {editing ? "Edit Entry" : "Add New Entry"}
-              </h2>
-              <button onClick={() => setFormOpen(false)} aria-label="Close">
-                <X className="h-5 w-5 text-navy-400" />
+      {/* Slide-over editor */}
+      {drawerOpen && (
+        <div className="fixed inset-0 z-[150] flex justify-end">
+          <div className="absolute inset-0 animate-[admin-fade_0.2s_ease-out] bg-navy-950/40 backdrop-blur-[2px]" onClick={closeDrawer} />
+          <form
+            onSubmit={handleSubmit}
+            onChange={() => setDirty(true)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="drawer-title"
+            className="relative flex h-full w-full max-w-xl animate-[drawer-in_0.28s_cubic-bezier(0.22,1,0.36,1)] flex-col bg-white shadow-lift"
+          >
+            <header className="flex items-center justify-between border-b border-navy-100 px-6 py-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-gold-600">{editing ? "Editing" : "New"}</p>
+                <h2 id="drawer-title" className="mt-0.5 font-display text-lg font-semibold text-navy-900">
+                  {editing ? truncate(String(editing[headKey] ?? capitalize(itemLabel)), 48) : `Add ${itemLabel}`}
+                </h2>
+              </div>
+              <button type="button" onClick={closeDrawer} className="rounded-lg p-2 text-navy-400 hover:bg-navy-50 hover:text-navy-700" aria-label="Close">
+                <X className="h-5 w-5" />
               </button>
-            </div>
-            <form onSubmit={handleSubmit} className="space-y-4">
-              {fields.map((field) => {
-                const currentImageUrl = editing?.[field.key] as string | undefined;
-                const isRemoved = removedImageKeys.has(field.key);
+            </header>
 
-                return (
-                  <div key={field.key}>
-                    {field.type !== "boolean" && (
-                      <label htmlFor={field.key} className="mb-1.5 block text-sm font-medium text-navy-700">
-                        {field.label}
-                        {field.required && <span className="text-red-500"> *</span>}
-                      </label>
-                    )}
+            <FormDirtyContext.Provider value={markDirty}>
+            <DrawerBody key={(editing?.id as string) ?? "new"}>
+              {formError && <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700 sm:col-span-2">{formError}</div>}
+              {fields.map((field) => (
+                <FieldRow key={field.key} field={field} value={editing?.[field.key]} relationOptions={relationOptions[field.key]} />
+              ))}
+            </DrawerBody>
+            </FormDirtyContext.Provider>
 
-                    {field.type === "textarea" && (
-                      <textarea
-                        id={field.key}
-                        name={field.key}
-                        required={field.required}
-                        rows={4}
-                        defaultValue={(editing?.[field.key] as string) ?? ""}
-                        className="w-full rounded-xl border border-navy-200 px-4 py-2.5 text-sm focus:border-gold-500 focus:outline-none"
-                      />
-                    )}
-
-                    {(field.type === "text" || field.type === "number") && (
-                      <input
-                        id={field.key}
-                        name={field.key}
-                        type={field.type === "number" ? "number" : "text"}
-                        required={field.required}
-                        defaultValue={(editing?.[field.key] as string | number) ?? ""}
-                        className="w-full rounded-xl border border-navy-200 px-4 py-2.5 text-sm focus:border-gold-500 focus:outline-none"
-                      />
-                    )}
-
-                    {field.type === "datetime" && (
-                      <input
-                        id={field.key}
-                        name={field.key}
-                        type="datetime-local"
-                        required={field.required}
-                        defaultValue={toLocalInputValue(editing?.[field.key] as string)}
-                        className="w-full rounded-xl border border-navy-200 px-4 py-2.5 text-sm focus:border-gold-500 focus:outline-none"
-                      />
-                    )}
-
-                    {field.type === "date" && (
-                      <input
-                        id={field.key}
-                        name={field.key}
-                        type="date"
-                        required={field.required}
-                        defaultValue={(editing?.[field.key] as string)?.slice(0, 10) ?? ""}
-                        className="w-full rounded-xl border border-navy-200 px-4 py-2.5 text-sm focus:border-gold-500 focus:outline-none"
-                      />
-                    )}
-
-                    {field.type === "select" && (
-                      <select
-                        id={field.key}
-                        name={field.key}
-                        required={field.required}
-                        defaultValue={(editing?.[field.key] as string) ?? field.options?.[0]?.value}
-                        className="w-full rounded-xl border border-navy-200 px-4 py-2.5 text-sm focus:border-gold-500 focus:outline-none"
-                      >
-                        {field.options?.map((o) => (
-                          <option key={o.value} value={o.value}>
-                            {o.label}
-                          </option>
-                        ))}
-                      </select>
-                    )}
-
-                    {field.type === "boolean" && (
-                      <label className="flex items-center gap-2 text-sm font-medium text-navy-700">
-                        <input
-                          id={field.key}
-                          name={field.key}
-                          type="checkbox"
-                          defaultChecked={Boolean(editing?.[field.key])}
-                          className="h-4 w-4 accent-gold-500"
-                        />
-                        {field.label}
-                      </label>
-                    )}
-
-                    {field.type === "image" && (
-                      <>
-                        <input
-                          id={field.key}
-                          name={field.key}
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp,image/gif,video/mp4"
-                          onChange={() => {
-                            // Choosing a new file cancels a pending "remove"
-                            setRemovedImageKeys((prev) => {
-                              const next = new Set(prev);
-                              next.delete(field.key);
-                              return next;
-                            });
-                          }}
-                          className="w-full rounded-xl border border-navy-200 px-4 py-2.5 text-sm file:mr-3 file:rounded-full file:border-0 file:bg-navy-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold"
-                        />
-                        {uploadingKey === field.key && (
-                          <p className="mt-1 text-xs text-navy-400">Uploading...</p>
-                        )}
-                        {currentImageUrl && !isRemoved ? (
-                          <div className="mt-2 flex items-center gap-3">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img src={currentImageUrl} alt="" className="h-20 w-20 rounded-lg object-cover" />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setRemovedImageKeys((prev) => new Set(prev).add(field.key))
-                              }
-                              className="flex items-center gap-1.5 rounded-full border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50"
-                            >
-                              <ImageOff className="h-3.5 w-3.5" /> Remove photo
-                            </button>
-                          </div>
-                        ) : isRemoved ? (
-                          <p className="mt-2 text-xs font-medium text-red-600">
-                            Photo will be removed when you save.
-                          </p>
-                        ) : null}
-                      </>
-                    )}
-
-                    {field.helpText && <p className="mt-1 text-xs text-navy-400">{field.helpText}</p>}
-                  </div>
-                );
-              })}
-
-              <div className="flex gap-3 pt-2">
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className={cn(
-                    "flex-1 rounded-full bg-gold-gradient px-4 py-2.5 text-sm font-semibold text-navy-900",
-                    saving && "opacity-60"
-                  )}
-                >
-                  {saving ? "Saving..." : editing ? "Save Changes" : "Create"}
+            <footer className="flex items-center gap-2 border-t border-navy-100 bg-navy-50/40 px-6 py-4">
+              {editing && (
+                <button type="button" onClick={() => handleDelete(editing)} className="btn-admin-ghost mr-auto text-red-600 hover:bg-red-50 hover:text-red-700">
+                  <Trash2 className="h-3.5 w-3.5" /> Delete
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setFormOpen(false)}
-                  className="rounded-full border border-navy-200 px-4 py-2.5 text-sm font-medium text-navy-600"
-                >
+              )}
+              <div className="ml-auto flex gap-2">
+                <button type="button" onClick={closeDrawer} className="btn-admin-secondary">
                   Cancel
                 </button>
+                <button type="submit" disabled={saving} className="btn-admin-primary min-w-[8rem]">
+                  {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {saving ? "Saving…" : editing ? "Save changes" : `Create ${itemLabel}`}
+                </button>
               </div>
-            </form>
-          </div>
+            </footer>
+          </form>
         </div>
       )}
+    </section>
+  );
+}
+
+function DrawerBody({ children }: { children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>("input:not([type=hidden]):not(.sr-only), textarea, select")?.focus();
+  }, []);
+  return (
+    <div ref={ref} className="grid flex-1 grid-cols-1 content-start gap-5 overflow-y-auto px-6 py-6 sm:grid-cols-2">
+      {children}
     </div>
   );
 }
 
-function formatCell(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "boolean") return value ? "Yes" : "No";
-  if (typeof value === "string" && /^\d{4}-\d{2}-\d{2}T/.test(value)) {
-    const d = new Date(value);
-    if (!isNaN(d.getTime())) return d.toLocaleString();
-  }
-  return String(value);
+function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+  return (
+    <div className="flex shrink-0 gap-0.5">
+      <button onClick={onEdit} className="rounded-lg p-2 text-navy-400 transition-colors hover:bg-navy-50 hover:text-navy-800" aria-label="Edit">
+        <Pencil className="h-4 w-4" />
+      </button>
+      <button onClick={onDelete} className="rounded-lg p-2 text-navy-400 transition-colors hover:bg-red-50 hover:text-red-600" aria-label="Delete">
+        <Trash2 className="h-4 w-4" />
+      </button>
+    </div>
+  );
 }
 
-function toLocalInputValue(iso?: string): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function safeFormat(value: string, pattern: string) {
+  const d = new Date(value);
+  return isNaN(d.getTime()) ? value : format(d, pattern);
 }
+
+const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const truncate = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);

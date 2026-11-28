@@ -1,10 +1,9 @@
-import AdminCrudPanel from "@/components/admin/admin-crud-panel";
-import type { FieldConfig } from "@/components/admin/admin-crud-panel";
+import AdminCrudPanel, { type FieldConfig } from "@/components/admin/admin-crud-panel";
 
 const fields: FieldConfig[] = [
-  { key: "author_name", label: "Author Name", type: "text", required: true },
-  { key: "content", label: "Testimony", type: "textarea", required: true },
-  { key: "is_published", label: "Published", type: "boolean" },
+  { key: "author_name", label: "Name", type: "text", required: true },
+  { key: "content", label: "Testimony", type: "textarea", required: true, rows: 8 },
+  { key: "is_published", label: "Show on the website", type: "boolean" },
 ];
 
 export default function TestimoniesAdminPage() {
@@ -12,8 +11,12 @@ export default function TestimoniesAdminPage() {
     <AdminCrudPanel
       table="testimonies"
       title="Testimonies"
+      description="Review testimonies before they go live. Use the switch to publish or hide one."
+      itemLabel="testimony"
       fields={fields}
-      columnsToShow={["author_name", "is_published"]}
+      titleKey="author_name"
+      subtitleKeys={["content"]}
+      toggleKey="is_published"
     />
   );
 }
