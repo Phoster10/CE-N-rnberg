@@ -38,6 +38,8 @@ export type FieldConfig = {
   section?: string;
   /** Fields marked "half" sit side-by-side on wider screens. */
   width?: "half" | "full";
+  /** Lets several files be chosen when creating, one row per file (list editors only). */
+  multiple?: boolean;
   /** Accepts video files as well as images (image fields only). */
   allowVideo?: boolean;
 };
@@ -455,6 +457,122 @@ export function ImageField({ field, currentUrl }: { field: FieldConfig; currentU
           )}
         </button>
       )}
+      {problem && <p className="mt-1.5 text-xs font-medium text-red-600">{problem}</p>}
+    </div>
+  );
+}
+
+/**
+ * Like ImageField, but collects several new files at once. The selection is mirrored
+ * into the real <input type="file" multiple name={key}>, so the form can read it.
+ */
+export function MultiImageField({ field, onCountChange }: { field: FieldConfig; onCountChange?: (count: number) => void }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState<{ file: File; url: string }[]>([]);
+  const pickedRef = useRef(picked);
+  const [dragging, setDragging] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const markDirty = useContext(FormDirtyContext);
+  const types = acceptedTypes(field);
+
+  useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
+
+  const update = (next: { file: File; url: string }[]) => {
+    const dt = new DataTransfer();
+    next.forEach((p) => dt.items.add(p.file));
+    if (inputRef.current) inputRef.current.files = dt.files;
+    pickedRef.current = next;
+    setPicked(next);
+    onCountChange?.(next.length);
+    markDirty();
+  };
+
+  const addFiles = (list: FileList | null) => {
+    const next = [...pickedRef.current];
+    const skipped: string[] = [];
+    for (const file of Array.from(list ?? [])) {
+      if (!types.includes(file.type)) skipped.push(`${file.name} (file type not supported)`);
+      else if (file.size > MAX_FILE_SIZE) skipped.push(`${file.name} (over 10 MB)`);
+      else if (!next.some((p) => p.file.name === file.name && p.file.size === file.size && p.file.lastModified === file.lastModified))
+        next.push({ file, url: URL.createObjectURL(file) });
+    }
+    setProblem(skipped.length ? `Skipped: ${skipped.join(", ")}` : null);
+    update(next);
+  };
+
+  const removeAt = (index: number) => {
+    URL.revokeObjectURL(picked[index].url);
+    update(picked.filter((_, i) => i !== index));
+  };
+
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        addFiles(e.dataTransfer.files);
+      }}
+    >
+      <input
+        ref={inputRef}
+        id={field.key}
+        name={field.key}
+        type="file"
+        multiple
+        accept={types.join(",")}
+        className="sr-only"
+        onChange={(e) => addFiles(e.target.files)}
+      />
+
+      {picked.length > 0 && (
+        <ul className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {picked.map((p, i) => (
+            <li key={p.url} className="relative aspect-square overflow-hidden rounded-lg border border-navy-100 bg-navy-50" title={p.file.name}>
+              {p.file.type.startsWith("video/") ? (
+                <video src={p.url} className="h-full w-full object-cover" muted />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={p.url} alt={p.file.name} className="h-full w-full object-cover" />
+              )}
+              <button
+                type="button"
+                onClick={() => removeAt(i)}
+                className="absolute right-1 top-1 rounded-full bg-navy-950/70 p-1 text-white hover:bg-red-600"
+                aria-label={`Remove ${p.file.name}`}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        className={cn(
+          "flex w-full flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 text-center transition-colors",
+          picked.length ? "py-4" : "py-8",
+          dragging ? "border-gold-500 bg-gold-50" : "border-navy-100 bg-navy-50/30 hover:border-navy-200 hover:bg-navy-50/60"
+        )}
+      >
+        <ImagePlus className={cn("h-7 w-7", dragging ? "text-gold-600" : "text-navy-300")} />
+        <span className="mt-2 text-sm font-medium text-navy-700">
+          {picked.length ? "Add more files" : "Drop files here or click to browse"}
+        </span>
+        <span className="mt-0.5 text-xs text-navy-400">
+          {picked.length
+            ? `${picked.length} selected`
+            : `Select several at once · ${field.allowVideo ? "JPG, PNG, WEBP, GIF or MP4" : "JPG, PNG, WEBP or GIF"} · up to 10 MB each`}
+        </span>
+      </button>
       {problem && <p className="mt-1.5 text-xs font-medium text-red-600">{problem}</p>}
     </div>
   );

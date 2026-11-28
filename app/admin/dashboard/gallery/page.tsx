@@ -21,7 +21,7 @@ const albumFields: FieldConfig[] = [
 ];
 
 const itemFields: FieldConfig[] = [
-  { key: "url", label: "Photo or video", type: "image", required: true, allowVideo: true },
+  { key: "url", label: "Photos or videos", type: "image", required: true, allowVideo: true, multiple: true },
   { key: "caption", label: "Caption", type: "text", placeholder: "Optional" },
   {
     key: "album_id",

@@ -9,6 +9,7 @@ import {
   EmptyState,
   FieldRow,
   FormDirtyContext,
+  MultiImageField,
   PageHeader,
   Pill,
   SkeletonRows,
@@ -17,7 +18,7 @@ import {
   type FieldConfig,
   type Option,
 } from "@/components/admin/admin-ui";
-import { buildPayload, loadRelationOptions } from "@/components/admin/form-utils";
+import { buildPayload, loadRelationOptions, uploadFile } from "@/components/admin/form-utils";
 import { cn } from "@/lib/utils";
 
 export type { FieldConfig, FieldType } from "@/components/admin/admin-ui";
@@ -79,6 +80,11 @@ export default function AdminCrudPanel({
 
   const markDirty = useCallback(() => setDirty(true), []);
 
+  const [fileCount, setFileCount] = useState(0);
+  const [progress, setProgress] = useState<string | null>(null);
+  // Only new entries can take several files; editing changes a single row.
+  const multiField = editing ? undefined : fields.find((f) => f.type === "image" && f.multiple);
+
   const headKey = titleKey ?? fields[0].key;
   const fieldByKey = useMemo(() => Object.fromEntries(fields.map((f) => [f.key, f])), [fields]);
 
@@ -106,6 +112,7 @@ export default function AdminCrudPanel({
     setEditing(row);
     setFormError(null);
     setDirty(false);
+    setFileCount(0);
     setDrawerOpen(true);
     // Album lists etc. may have changed in another panel on the same page.
     loadRelationOptions(supabase, fields).then(setRelationOptions);
@@ -167,6 +174,11 @@ export default function AdminCrudPanel({
     setFormError(null);
     try {
       const form = e.currentTarget;
+      if (multiField) {
+        const count = await createMany(form, multiField);
+        await finishSave(count === 1 ? `${capitalize(itemLabel)} added.` : `${count} ${itemLabel}s added.`);
+        return;
+      }
       const payload = await buildPayload({ form, fields, supabase, table });
 
       for (const f of fields.filter((f) => f.type === "image" && f.required)) {
@@ -183,16 +195,53 @@ export default function AdminCrudPanel({
         : await supabase.from(table).insert(payload);
       if (result.error) throw new Error(result.error.message);
 
-      setDrawerOpen(false);
-      setEditing(null);
-      toast(editing ? "Changes saved." : `${capitalize(itemLabel)} created.`);
-      await load();
-      await revalidateSite();
+      await finishSave(editing ? "Changes saved." : `${capitalize(itemLabel)} created.`);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
       setSaving(false);
+      setProgress(null);
     }
+  };
+
+  /**
+   * One row per chosen file, sharing the other form values. All or nothing: if any
+   * step fails, files already uploaded are removed so retrying cannot duplicate them.
+   */
+  const createMany = async (form: HTMLFormElement, field: FieldConfig) => {
+    const files = Array.from((form.elements.namedItem(field.key) as HTMLInputElement).files ?? []);
+    if (field.required && files.length === 0) throw new Error(`Please add a file for "${field.label}".`);
+    const shared = await buildPayload({ form, fields: fields.filter((f) => f.key !== field.key), supabase, table });
+
+    const uploaded: { bucket: string; path: string }[] = [];
+    try {
+      const newRows: Row[] = [];
+      for (const [i, file] of files.entries()) {
+        setProgress(`Uploading ${i + 1} of ${files.length}…`);
+        const result = await uploadFile({ file, field, supabase, table });
+        uploaded.push(result);
+        newRows.push({
+          ...shared,
+          [field.key]: result.url,
+          ...(mediaTypeKey ? { [mediaTypeKey]: file.type.startsWith("video/") ? "video" : "image" } : {}),
+        });
+      }
+      setProgress("Saving…");
+      const { error } = await supabase.from(table).insert(newRows);
+      if (error) throw new Error(error.message);
+    } catch (err) {
+      await Promise.all(uploaded.map((u) => supabase.storage.from(u.bucket).remove([u.path])));
+      throw err;
+    }
+    return files.length;
+  };
+
+  const finishSave = async (message: string) => {
+    setDrawerOpen(false);
+    setEditing(null);
+    toast(message);
+    await load();
+    await revalidateSite();
   };
 
   /* ---------------- rendering helpers ---------------- */
@@ -359,9 +408,24 @@ export default function AdminCrudPanel({
             <FormDirtyContext.Provider value={markDirty}>
             <DrawerBody key={(editing?.id as string) ?? "new"}>
               {formError && <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700 sm:col-span-2">{formError}</div>}
-              {fields.map((field) => (
-                <FieldRow key={field.key} field={field} value={editing?.[field.key]} relationOptions={relationOptions[field.key]} />
-              ))}
+              {fields.map((field) =>
+                field.key === multiField?.key ? (
+                  <div key={field.key} className="sm:col-span-2">
+                    <p className="field-label">
+                      {field.label}
+                      {field.required && <span className="ml-0.5 text-red-500">*</span>}
+                    </p>
+                    <MultiImageField field={field} onCountChange={setFileCount} />
+                    {fileCount > 1 && (
+                      <p className="mt-1.5 text-xs text-navy-400">
+                        The details below apply to all {fileCount} files. You can edit each one afterwards.
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <FieldRow key={field.key} field={field} value={editing?.[field.key]} relationOptions={relationOptions[field.key]} />
+                )
+              )}
             </DrawerBody>
             </FormDirtyContext.Provider>
 
@@ -377,7 +441,7 @@ export default function AdminCrudPanel({
                 </button>
                 <button type="submit" disabled={saving} className="btn-admin-primary min-w-[8rem]">
                   {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {saving ? "Saving…" : editing ? "Save changes" : `Create ${itemLabel}`}
+                  {saving ? progress ?? "Saving…" : editing ? "Save changes" : multiField && fileCount > 1 ? `Add ${fileCount} ${itemLabel}s` : `Create ${itemLabel}`}
                 </button>
               </div>
             </footer>

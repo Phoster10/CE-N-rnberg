@@ -3,6 +3,27 @@ import { acceptedTypes, MAX_FILE_SIZE, type FieldConfig } from "@/components/adm
 
 type Row = Record<string, unknown>;
 
+/** Validates and uploads one file, returning its storage location and public URL. */
+export async function uploadFile({
+  file,
+  field,
+  supabase,
+  table,
+}: {
+  file: File;
+  field: FieldConfig;
+  supabase: SupabaseClient;
+  table: string;
+}) {
+  if (!acceptedTypes(field).includes(file.type)) throw new Error(`"${file.name}" is not a supported file type.`);
+  if (file.size > MAX_FILE_SIZE) throw new Error(`"${file.name}" is over 10 MB.`);
+  const bucket = field.bucket ?? "public-media";
+  const path = `${table}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
+  const { error } = await supabase.storage.from(bucket).upload(path, file);
+  if (error) throw new Error(`Upload of "${file.name}" failed: ${error.message}`);
+  return { bucket, path, url: supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl };
+}
+
 /**
  * Builds the row to save from a form whose inputs are named after field keys.
  * Image fields: a newly chosen file is uploaded and wins; otherwise an explicit
@@ -40,13 +61,7 @@ export async function buildPayload({
     const file = fileInput?.files?.[0];
 
     if (file) {
-      if (!acceptedTypes(field).includes(file.type)) throw new Error(`"${field.label}" must be a JPG, PNG, WEBP or GIF file.`);
-      if (file.size > MAX_FILE_SIZE) throw new Error(`"${field.label}" is over 10 MB.`);
-      const bucket = field.bucket ?? "public-media";
-      const path = `${table}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
-      const { error } = await supabase.storage.from(bucket).upload(path, file);
-      if (error) throw new Error(`Upload failed: ${error.message}`);
-      payload[field.key] = supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl;
+      payload[field.key] = (await uploadFile({ file, field, supabase, table })).url;
     } else if (removeInput?.value === "1") {
       payload[field.key] = null;
     }
