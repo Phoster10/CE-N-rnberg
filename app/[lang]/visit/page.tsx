@@ -5,6 +5,7 @@ import PageHero from "@/components/page-hero";
 import Reveal from "@/components/motion/reveal";
 import AddToCalendar from "@/components/add-to-calendar";
 import { siteConfig } from "@/lib/site-config";
+import { serviceNote } from "@/lib/calendar";
 import { getServiceTimes, getSiteSettings } from "@/lib/data";
 import { stockImages } from "@/lib/images";
 import { pageLang, type LangPageProps } from "@/lib/i18n";
@@ -26,7 +27,6 @@ const en = {
   ],
   directions: "Get Directions",
   expect: "What to expect",
-  calendarNote: `Online on Zoom: ${zoomUrl}`,
 };
 
 const de: typeof en = {
@@ -44,7 +44,6 @@ const de: typeof en = {
   ],
   directions: "Route planen",
   expect: "Was dich erwartet",
-  calendarNote: `Online über Zoom: ${zoomUrl}`,
 };
 
 const transportIcons = [TrainFront, Bus, Car];
@@ -104,11 +103,11 @@ export default async function VisitPage(props: LangPageProps) {
                 </div>
                 <AddToCalendar
                   className="mt-6"
-                  filename={`christ-embassy-${s.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+                  ics={`service=${s.weekday}&time=${s.time}`}
                   weekly={[
                     {
                       title: `${s.label} · Christ Embassy Nürnberg`,
-                      description: t.calendarNote,
+                      description: serviceNote(lang, location, zoomUrl),
                       location,
                       weekday: s.weekday,
                       time: s.time,

@@ -106,7 +106,7 @@ export default async function EventsPage(props: LangPageProps) {
                     </div>
                     <AddToCalendar
                       className="mt-6"
-                      filename={`christ-embassy-${e.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}`}
+                      ics={`event=${e.id}`}
                       entries={[
                         {
                           title: e.title,

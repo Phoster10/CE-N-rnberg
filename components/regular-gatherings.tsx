@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { CalendarDays, Clock, ExternalLink, Facebook, Video } from "lucide-react";
-import AddToCalendar, { type CalendarEntry } from "@/components/add-to-calendar";
+import AddToCalendar from "@/components/add-to-calendar";
+import { prayerNote, serviceNote, type CalendarEntry } from "@/lib/calendar";
 import {
   churchAddress,
   formatBerlin,
@@ -27,8 +28,6 @@ const text = {
     germanTime: "(German time)",
     joinZoom: "Join on Zoom",
     watchFacebook: "Watch on Facebook",
-    calendarNote: (zoom: string) => `In person at ${churchAddress}, or online on Zoom: ${zoom}`,
-    prayerNote: (zoom: string) => `Join on Zoom: ${zoom}`,
   },
   de: {
     every: "Jeden",
@@ -37,8 +36,6 @@ const text = {
     germanTime: "(deutsche Zeit)",
     joinZoom: "Über Zoom teilnehmen",
     watchFacebook: "Auf Facebook ansehen",
-    calendarNote: (zoom: string) => `Vor Ort: ${churchAddress}, oder online über Zoom: ${zoom}`,
-    prayerNote: (zoom: string) => `Über Zoom teilnehmen: ${zoom}`,
   },
 };
 
@@ -73,7 +70,7 @@ export default function RegularGatherings({ renderedAt, facebookUrl }: { rendere
     const start = nextOccurrence(new Date(), [s.weekday], [s.hour], 0);
     return {
       title: `${s.title} · Christ Embassy Nürnberg`,
-      description: t.calendarNote(zoomUrl),
+      description: serviceNote(lang, churchAddress, zoomUrl),
       location: churchAddress,
       start: start.toISOString(),
       end: new Date(start.getTime() + SERVICE_HOURS * HOUR).toISOString(),
@@ -86,7 +83,7 @@ export default function RegularGatherings({ renderedAt, facebookUrl }: { rendere
       const start = nextOccurrence(new Date(), EVERY_DAY, [hour], 0);
       return {
         title: `${prayerTitle} · Christ Embassy Nürnberg`,
-        description: t.prayerNote(zoomUrl),
+        description: prayerNote(lang, zoomUrl),
         location: "Zoom",
         start: start.toISOString(),
         end: new Date(start.getTime() + PRAYER_HOURS * HOUR).toISOString(),
@@ -117,7 +114,7 @@ export default function RegularGatherings({ renderedAt, facebookUrl }: { rendere
                 {t.live}
               </span>
             </div>
-            <AddToCalendar entries={() => [serviceEntry(s)]} filename={`christ-embassy-${s.weekday === 0 ? "sunday" : "midweek"}`} className="mt-6" />
+            <AddToCalendar entries={() => [serviceEntry(s)]} ics={`weekly=${s.weekday}`} className="mt-6" />
           </div>
           <div className="flex flex-wrap items-center gap-3 px-8 pb-8 md:flex-col md:justify-center md:pb-0">
             <JoinLink href={zoomUrl}>
@@ -154,7 +151,7 @@ export default function RegularGatherings({ renderedAt, facebookUrl }: { rendere
               Zoom
             </span>
           </div>
-          <AddToCalendar entries={prayerEntries} filename="christ-embassy-daily-prayer" className="mt-6" />
+          <AddToCalendar entries={prayerEntries} ics="prayer=1" className="mt-6" />
         </div>
         <div className="flex items-center px-8 pb-8 md:pb-0">
           <JoinLink href={zoomUrl}>
