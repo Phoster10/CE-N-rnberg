@@ -8,6 +8,7 @@ import { getWatchOnlineSettings, getSiteSettings } from "@/lib/data";
 import { siteConfig } from "@/lib/site-config";
 import { stockImages } from "@/lib/images";
 import { zoomUrl } from "@/lib/schedule";
+import { facebookVideo } from "@/lib/facebook";
 import { pageLang, type LangPageProps } from "@/lib/i18n";
 import { common } from "@/lib/i18n/common";
 
@@ -22,6 +23,7 @@ const en = {
   joinLive: "Join us live",
   times: "Sundays at 10:00 and Wednesdays at 18:00 · Streamed live on Facebook and Zoom",
   watchFacebook: "Watch on Facebook",
+  playerTrouble: "Video not playing?",
   joinZoom: "Join on Zoom",
   zoomTitle: "Join us on Zoom",
   zoomText: "Our services are also streamed on Zoom. This opens in a new tab or the Zoom app.",
@@ -44,6 +46,7 @@ const de: typeof en = {
   joinLive: "Sei live dabei",
   times: "Sonntags um 10:00 und mittwochs um 18:00 Uhr · Live auf Facebook und Zoom",
   watchFacebook: "Auf Facebook ansehen",
+  playerTrouble: "Video startet nicht?",
   joinZoom: "Über Zoom teilnehmen",
   zoomTitle: "Sei über Zoom dabei",
   zoomText: "Unsere Gottesdienste werden auch über Zoom übertragen. Der Link öffnet sich in einem neuen Tab oder in der Zoom-App.",
@@ -66,7 +69,9 @@ export default async function WatchOnlinePage(props: LangPageProps) {
   const [settings, siteSettings] = await Promise.all([getWatchOnlineSettings(), getSiteSettings()]);
   const isLive = settings?.is_live ?? false;
   // We stream on Facebook Live; the admin pastes Facebook's video "Embed" link here.
-  const embedUrl = settings?.youtube_embed_url;
+  // Whatever link was pasted, turn it into Facebook's player URL so the frame isn't refused.
+  const fbVideo = facebookVideo(settings?.youtube_embed_url);
+  const embedUrl = fbVideo?.embedUrl ?? settings?.youtube_embed_url;
   const zoomLink = settings?.zoom_link || zoomUrl;
   const facebookUrl = siteSettings?.social_facebook || siteConfig.social.facebook;
   const youtubeUrl = siteSettings?.social_youtube || siteConfig.social.youtube;
@@ -101,6 +106,18 @@ export default async function WatchOnlinePage(props: LangPageProps) {
                   className="aspect-video min-h-[22rem] w-full sm:min-h-0"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 />
+                {/* If the player can't load (blocked by a browser or the video's settings), people can still watch. */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-6 py-4 text-sm text-navy-200">
+                  <span>{t.playerTrouble}</span>
+                  <a
+                    href={fbVideo?.videoUrl ?? facebookUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 font-semibold text-gold-400 hover:text-gold-300"
+                  >
+                    <Facebook className="h-4 w-4" /> {t.watchFacebook} <ArrowUpRight className="h-4 w-4" />
+                  </a>
+                </div>
               </>
             ) : (
               <div className="relative flex aspect-video min-h-[22rem] flex-col items-center justify-center gap-5 p-8 text-center">

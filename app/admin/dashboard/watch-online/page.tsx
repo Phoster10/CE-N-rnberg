@@ -12,11 +12,11 @@ const fields: FieldConfig[] = [
   {
     section: "Stream links",
     key: "youtube_embed_url",
-    label: "Facebook Live embed URL",
-    type: "url",
-    placeholder: "https://www.facebook.com/plugins/video.php?href=…",
+    label: "Facebook Live video link",
+    type: "text",
+    placeholder: "https://www.facebook.com/yourpage/videos/123456789",
     helpText:
-      "On the live Facebook post, click ⋯ → Embed, and copy only the URL inside src=\"…\" of the embed code.",
+      "Paste the link of the live video itself (open the live post, click the video's time stamp or ⋯ → Copy link). The Embed code or its src link also work. The live video must be Public, and a link to the Page or its /live tab won't play.",
   },
   {
     section: "Stream links",
