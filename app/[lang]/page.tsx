@@ -576,9 +576,9 @@ export default async function HomePage(props: LangPageProps) {
               </span>
             </div>
             <p className="mt-8 text-xs font-semibold uppercase tracking-[0.25em] text-gold-600">{t.todaysRhapsody}</p>
-            <h3 className="mt-3 font-display text-3xl font-semibold leading-tight text-navy-900">{rhapsody?.title ?? rhapsodyFallback.title}</h3>
-            <p className="mt-2 text-sm font-semibold text-navy-500">{rhapsody?.scripture_reference ?? rhapsodyFallback.scripture}</p>
-            <p className="mt-4 line-clamp-3 leading-relaxed text-navy-500">{rhapsody?.body ?? rhapsodyFallback.body}</p>
+            <h3 className="mt-3 font-display text-3xl font-semibold leading-tight text-navy-900">{localized(rhapsody, "title", lang) || rhapsodyFallback.title}</h3>
+            <p className="mt-2 line-clamp-2 text-sm font-semibold text-navy-500">{rhapsody ? localized(rhapsody, "scripture_reference", lang) : rhapsodyFallback.scripture}</p>
+            <p className="mt-4 line-clamp-3 leading-relaxed text-navy-500">{localized(rhapsody, "body", lang) || rhapsodyFallback.body}</p>
             <span className="mt-auto inline-flex items-center gap-1.5 pt-6 font-semibold text-navy-900 group-hover:text-gold-600">
               {t.readDevotional} <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
             </span>

@@ -204,6 +204,15 @@ create table if not exists public.rhapsody_entries (
   title text not null,
   scripture_reference text,
   body text not null,
+  prayer_label text,
+  prayer text,
+  further_study text,
+  title_de text,
+  scripture_reference_de text,
+  body_de text,
+  prayer_label_de text,
+  prayer_de text,
+  further_study_de text,
   cover_image_url text,
   created_at timestamptz not null default now()
 );

@@ -60,6 +60,15 @@ export type RhapsodyEntry = {
   title: string;
   scripture_reference: string | null;
   body: string;
+  prayer_label?: string | null;
+  prayer?: string | null;
+  further_study?: string | null;
+  title_de?: string | null;
+  scripture_reference_de?: string | null;
+  body_de?: string | null;
+  prayer_label_de?: string | null;
+  prayer_de?: string | null;
+  further_study_de?: string | null;
   cover_image_url: string | null;
   created_at: string;
 };

@@ -6,7 +6,7 @@ import { getTodayRhapsody } from "@/lib/data";
 import { stockImages } from "@/lib/images";
 import { fallbackRhapsody } from "@/lib/fallback-content";
 import { formatBerlin } from "@/lib/schedule";
-import { pageLang, type LangPageProps } from "@/lib/i18n";
+import { localized, pageLang, type LangPageProps } from "@/lib/i18n";
 import { common } from "@/lib/i18n/common";
 
 const en = {
@@ -16,6 +16,8 @@ const en = {
   about: "Rhapsody of Realities is a daily devotional read by millions around the world in thousands of languages.",
   todays: "Today's Rhapsody",
   readMore: "Read more on Rhapsody of Realities",
+  prayer: "Prayer",
+  furtherStudy: "Further Study",
 };
 
 const de: typeof en = {
@@ -25,6 +27,8 @@ const de: typeof en = {
   about: "Rhapsody of Realities ist eine tägliche Andacht, die von Millionen Menschen weltweit in Tausenden von Sprachen gelesen wird.",
   todays: "Rhapsody von heute",
   readMore: "Mehr auf Rhapsody of Realities lesen",
+  prayer: "Gebet",
+  furtherStudy: "Weiterführendes Studium",
 };
 
 export const metadata = { title: "Rhapsody of Realities" };
@@ -35,9 +39,12 @@ export default async function RhapsodyPage(props: LangPageProps) {
   const entry = await getTodayRhapsody();
   const fallback = fallbackRhapsody[lang];
 
-  const title = entry?.title ?? fallback.title;
-  const scripture = entry?.scripture_reference ?? fallback.scripture;
-  const body = entry?.body ?? fallback.body;
+  const title = localized(entry, "title", lang) || fallback.title;
+  const scripture = entry ? localized(entry, "scripture_reference", lang) : fallback.scripture;
+  const body = localized(entry, "body", lang) || fallback.body;
+  const prayer = localized(entry, "prayer", lang);
+  const prayerLabel = localized(entry, "prayer_label", lang) || t.prayer;
+  const furtherStudy = localized(entry, "further_study", lang);
   const date = entry?.entry_date ? new Date(entry.entry_date) : new Date();
 
   return (
@@ -70,7 +77,9 @@ export default async function RhapsodyPage(props: LangPageProps) {
           <article className="max-w-2xl">
             <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-600">{t.todays}</p>
             <h2 className="mt-4 text-balance font-display text-4xl font-semibold leading-tight text-navy-900 sm:text-5xl">{title}</h2>
-            <p className="mt-4 inline-flex rounded-full bg-gold-50 px-4 py-1.5 text-sm font-semibold text-gold-700 ring-1 ring-gold-200">{scripture}</p>
+            {scripture && (
+              <p className="mt-4 inline-flex rounded-2xl bg-gold-50 px-4 py-1.5 text-sm font-semibold text-gold-700 ring-1 ring-gold-200">{scripture}</p>
+            )}
             <div className="mt-8 space-y-5 text-lg leading-[1.85] text-navy-700 first-letter:float-left first-letter:mr-3 first-letter:font-display first-letter:text-7xl first-letter:font-semibold first-letter:leading-[0.85] first-letter:text-gold-600">
               {body
                 .split("\n")
@@ -79,7 +88,18 @@ export default async function RhapsodyPage(props: LangPageProps) {
                   <p key={i}>{p}</p>
                 ))}
             </div>
-            <Button href="https://rhapsodyofrealities.org" target="_blank" rel="noopener noreferrer" variant="secondary" className="mt-10">
+            {prayer && (
+              <div className="mt-10 rounded-3xl bg-cream p-6 ring-1 ring-gold-200 sm:p-8">
+                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-gold-600">{prayerLabel}</p>
+                <p className="mt-3 text-lg italic leading-relaxed text-navy-800">{prayer}</p>
+              </div>
+            )}
+            {furtherStudy && (
+              <p className="mt-6 text-sm text-navy-500">
+                <span className="font-semibold uppercase tracking-[0.15em] text-navy-700">{t.furtherStudy}:</span> {furtherStudy}
+              </p>
+            )}
+            <Button href={lang === "de" ? "https://read.rhapsodyofrealities.org/?lang=german" : "https://read.rhapsodyofrealities.org/"} target="_blank" rel="noopener noreferrer" variant="secondary" className="mt-10">
               {t.readMore} <ArrowUpRight className="h-4 w-4" />
             </Button>
           </article>

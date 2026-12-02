@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { ImageIcon, Inbox, Loader2, Pencil, Plus, Search, Trash2, Video, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -408,8 +408,12 @@ export default function AdminCrudPanel({
             <FormDirtyContext.Provider value={markDirty}>
             <DrawerBody key={(editing?.id as string) ?? "new"}>
               {formError && <div className="rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700 sm:col-span-2">{formError}</div>}
-              {fields.map((field) =>
-                field.key === multiField?.key ? (
+              {fields.map((field, i) => (
+                <Fragment key={field.key}>
+                {field.section && field.section !== fields[i - 1]?.section && (
+                  <h3 className="border-t border-navy-100 pt-5 text-sm font-semibold text-navy-900 sm:col-span-2">{field.section}</h3>
+                )}
+                {field.key === multiField?.key ? (
                   <div key={field.key} className="sm:col-span-2">
                     <p className="field-label">
                       {field.label}
@@ -423,9 +427,10 @@ export default function AdminCrudPanel({
                     )}
                   </div>
                 ) : (
-                  <FieldRow key={field.key} field={field} value={editing?.[field.key]} relationOptions={relationOptions[field.key]} />
-                )
-              )}
+                  <FieldRow field={field} value={editing?.[field.key]} relationOptions={relationOptions[field.key]} />
+                )}
+                </Fragment>
+              ))}
             </DrawerBody>
             </FormDirtyContext.Provider>
 
