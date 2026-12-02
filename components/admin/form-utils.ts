@@ -1,12 +1,16 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { berlinInputToIso } from "@/lib/schedule";
 import { acceptedTypes, MAX_FILE_SIZE, type FieldConfig } from "@/components/admin/admin-ui";
+import { shrinkImage } from "@/components/admin/media-prep";
 
 type Row = Record<string, unknown>;
 
-/** Validates and uploads one file, returning its storage location and public URL. */
+/**
+ * Validates and uploads one file, returning its storage location and public URL.
+ * Big photos are scaled down first, which makes uploads (and the site) much faster.
+ */
 export async function uploadFile({
-  file,
+  file: original,
   field,
   supabase,
   table,
@@ -16,11 +20,13 @@ export async function uploadFile({
   supabase: SupabaseClient;
   table: string;
 }) {
-  if (!acceptedTypes(field).includes(file.type)) throw new Error(`"${file.name}" is not a supported file type.`);
-  if (file.size > MAX_FILE_SIZE) throw new Error(`"${file.name}" is over 10 MB.`);
+  if (!acceptedTypes(field).includes(original.type)) throw new Error(`"${original.name}" is not a supported file type.`);
+  const file = await shrinkImage(original);
+  if (file.size > MAX_FILE_SIZE) throw new Error(`"${original.name}" is over 10 MB.`);
   const bucket = field.bucket ?? "public-media";
   const path = `${table}/${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
-  const { error } = await supabase.storage.from(bucket).upload(path, file);
+  // Every upload gets a new path, so browsers may cache it for a year.
+  const { error } = await supabase.storage.from(bucket).upload(path, file, { cacheControl: "31536000", contentType: file.type });
   if (error) throw new Error(`Upload of "${file.name}" failed: ${error.message}`);
   return { bucket, path, url: supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl };
 }

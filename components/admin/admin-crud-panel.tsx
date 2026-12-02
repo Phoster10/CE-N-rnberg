@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
-import { ImageIcon, Inbox, Loader2, Pencil, Plus, Search, Trash2, Video, X } from "lucide-react";
+import { Check, ImageIcon, Inbox, Loader2, Pencil, Plus, Search, Trash2, Video, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { revalidateSite } from "@/app/admin/revalidate-action";
 import {
@@ -19,6 +19,10 @@ import {
   type Option,
 } from "@/components/admin/admin-ui";
 import { buildPayload, loadRelationOptions, uploadFile } from "@/components/admin/form-utils";
+import { mapLimited } from "@/components/admin/media-prep";
+
+/** How many files upload at the same time. More is faster, until the connection is saturated. */
+const UPLOAD_CONCURRENCY = 4;
 import { cn } from "@/lib/utils";
 
 export type { FieldConfig, FieldType } from "@/components/admin/admin-ui";
@@ -76,12 +80,19 @@ export default function AdminCrudPanel({
   const [formError, setFormError] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [togglingId, setTogglingId] = useState<string | null>(null);
+  // Ticked rows, for deleting several at once. Shift-click ticks a whole range.
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [lastTicked, setLastTicked] = useState<string | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
   const [relationOptions, setRelationOptions] = useState<Record<string, Option[]>>({});
 
   const markDirty = useCallback(() => setDirty(true), []);
 
   const [fileCount, setFileCount] = useState(0);
   const [progress, setProgress] = useState<string | null>(null);
+  // After a partly failed multi-upload: the files to offer again, and a key to reset the picker with them.
+  const [retryFiles, setRetryFiles] = useState<File[]>([]);
+  const [pickerKey, setPickerKey] = useState(0);
   // Only new entries can take several files; editing changes a single row.
   const multiField = editing ? undefined : fields.find((f) => f.type === "image" && f.multiple);
 
@@ -108,11 +119,91 @@ export default function AdminCrudPanel({
     );
   }, [rows, query, fields]);
 
+  // Forget ticks for rows that no longer exist (deleted elsewhere, reloaded…).
+  useEffect(() => {
+    setSelected((prev) => {
+      const ids = new Set(rows.map((r) => r.id as string));
+      const next = new Set([...prev].filter((id) => ids.has(id)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [rows]);
+
+  const toggleSelected = (id: string, range: boolean) => {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      const ids = filtered.map((r) => r.id as string);
+      const from = lastTicked ? ids.indexOf(lastTicked) : -1;
+      const to = ids.indexOf(id);
+      const tick = !prev.has(id);
+      if (range && from !== -1 && to !== -1) {
+        ids.slice(Math.min(from, to), Math.max(from, to) + 1).forEach((x) => (tick ? next.add(x) : next.delete(x)));
+      } else if (tick) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+    setLastTicked(id);
+  };
+
+  const allVisibleSelected = filtered.length > 0 && filtered.every((r) => selected.has(r.id as string));
+  const selectAllVisible = () =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      filtered.forEach((r) => (allVisibleSelected ? next.delete(r.id as string) : next.add(r.id as string)));
+      return next;
+    });
+
+  /** Uploaded files belonging to these rows, so deleting a row also frees its storage. */
+  const storedFilesOf = (list: Row[]) =>
+    list.flatMap((row) =>
+      fields
+        .filter((f) => f.type === "image")
+        .map((f) => storageObject(row[f.key]))
+        .filter((o): o is { bucket: string; path: string } => o !== null)
+    );
+
+  const handleBulkDelete = async () => {
+    const doomed = rows.filter((r) => selected.has(r.id as string));
+    if (doomed.length === 0) return;
+    const label = doomed.length === 1 ? itemLabel : `${itemLabel}s`;
+    const ok = await confirm({
+      title: `Delete ${doomed.length} ${label}?`,
+      message: `${doomed.length === 1 ? "It" : `All ${doomed.length}`} will be permanently removed from the website. This can't be undone.`,
+      confirmLabel: `Delete ${doomed.length}`,
+      danger: true,
+    });
+    if (!ok) return;
+    setBulkDeleting(true);
+    const deleted: Row[] = [];
+    let failure: string | null = null;
+    // In chunks, so very long selections stay within URL limits.
+    for (let i = 0; i < doomed.length; i += 100) {
+      const chunk = doomed.slice(i, i + 100);
+      const { error } = await supabase.from(table).delete().in("id", chunk.map((r) => r.id as string));
+      if (error) {
+        failure = error.message;
+        break;
+      }
+      deleted.push(...chunk);
+    }
+    setBulkDeleting(false);
+    if (deleted.length) {
+      const gone = new Set(deleted.map((r) => r.id as string));
+      setRows((all) => all.filter((r) => !gone.has(r.id as string)));
+      setSelected((prev) => new Set([...prev].filter((id) => !gone.has(id))));
+      await removeUploads(storedFilesOf(deleted)).catch(() => {});
+      await revalidateSite();
+    }
+    if (failure) toast(`Deleted ${deleted.length} of ${doomed.length}. The rest couldn't be deleted: ${failure}`, "error");
+    else toast(`${deleted.length} ${deleted.length === 1 ? itemLabel : `${itemLabel}s`} deleted.`);
+  };
+
   const openDrawer = (row: Row | null) => {
     setEditing(row);
     setFormError(null);
     setDirty(false);
     setFileCount(0);
+    setRetryFiles([]);
+    setPickerKey((k) => k + 1);
     setDrawerOpen(true);
     // Album lists etc. may have changed in another panel on the same page.
     loadRelationOptions(supabase, fields).then(setRelationOptions);
@@ -149,6 +240,7 @@ export default function AdminCrudPanel({
     const { error } = await supabase.from(table).delete().eq("id", row.id as string);
     if (error) return toast(`Couldn't delete: ${error.message}`, "error");
     setRows((all) => all.filter((r) => r.id !== row.id));
+    await removeUploads(storedFilesOf([row])).catch(() => {});
     if (drawerOpen) {
       setDrawerOpen(false);
       setEditing(null);
@@ -175,8 +267,24 @@ export default function AdminCrudPanel({
     try {
       const form = e.currentTarget;
       if (multiField) {
-        const count = await createMany(form, multiField);
-        await finishSave(count === 1 ? `${capitalize(itemLabel)} added.` : `${count} ${itemLabel}s added.`);
+        const { added, failed } = await createMany(form, multiField);
+        const addedText = added === 1 ? `1 ${itemLabel} added.` : `${added} ${itemLabel}s added.`;
+        if (failed.length === 0) {
+          await finishSave(addedText);
+          return;
+        }
+        // Keep the drawer open with only the failed files selected, ready to retry.
+        setRetryFiles(failed.map((f) => f.file));
+        setFileCount(failed.length);
+        setPickerKey((k) => k + 1);
+        setFormError(
+          `${added ? addedText + " " : ""}${failed.length} couldn't be uploaded and ${failed.length === 1 ? "is" : "are"} still selected below. ` +
+            `Click the button to try again. ${failed.slice(0, 3).map((f) => f.reason).join(" ")}`
+        );
+        if (added) {
+          await load();
+          await revalidateSite();
+        }
         return;
       }
       const payload = await buildPayload({ form, fields, supabase, table });
@@ -205,35 +313,57 @@ export default function AdminCrudPanel({
   };
 
   /**
-   * One row per chosen file, sharing the other form values. All or nothing: if any
-   * step fails, files already uploaded are removed so retrying cannot duplicate them.
+   * One row per chosen file, sharing the other form values. Files upload a few at a
+   * time (big photos are shrunk first). Files that upload are saved even if others
+   * fail; the failed ones are returned so they can be retried without duplicates.
+   * If saving the rows fails, every uploaded file is removed again.
    */
   const createMany = async (form: HTMLFormElement, field: FieldConfig) => {
     const files = Array.from((form.elements.namedItem(field.key) as HTMLInputElement).files ?? []);
     if (field.required && files.length === 0) throw new Error(`Please add a file for "${field.label}".`);
     const shared = await buildPayload({ form, fields: fields.filter((f) => f.key !== field.key), supabase, table });
 
-    const uploaded: { bucket: string; path: string }[] = [];
-    try {
-      const newRows: Row[] = [];
-      for (const [i, file] of files.entries()) {
-        setProgress(`Uploading ${i + 1} of ${files.length}…`);
-        const result = await uploadFile({ file, field, supabase, table });
-        uploaded.push(result);
-        newRows.push({
-          ...shared,
-          [field.key]: result.url,
-          ...(mediaTypeKey ? { [mediaTypeKey]: file.type.startsWith("video/") ? "video" : "image" } : {}),
-        });
+    let done = 0;
+    setProgress(`Uploading 0 of ${files.length}…`);
+    const results = await mapLimited(files, UPLOAD_CONCURRENCY, async (file) => {
+      try {
+        return await uploadFile({ file, field, supabase, table });
+      } catch (err) {
+        return err instanceof Error ? err : new Error(String(err));
+      } finally {
+        setProgress(`Uploading ${++done} of ${files.length}…`);
       }
+    });
+
+    const uploaded: { bucket: string; path: string }[] = [];
+    const newRows: Row[] = [];
+    const failed: { file: File; reason: string }[] = [];
+    results.forEach((result, i) => {
+      const file = files[i];
+      if (result instanceof Error) return failed.push({ file, reason: result.message });
+      uploaded.push(result);
+      newRows.push({
+        ...shared,
+        [field.key]: result.url,
+        ...(mediaTypeKey ? { [mediaTypeKey]: file.type.startsWith("video/") ? "video" : "image" } : {}),
+      });
+    });
+
+    if (newRows.length > 0) {
       setProgress("Saving…");
       const { error } = await supabase.from(table).insert(newRows);
-      if (error) throw new Error(error.message);
-    } catch (err) {
-      await Promise.all(uploaded.map((u) => supabase.storage.from(u.bucket).remove([u.path])));
-      throw err;
+      if (error) {
+        await removeUploads(uploaded);
+        throw new Error(error.message);
+      }
     }
-    return files.length;
+    return { added: newRows.length, failed };
+  };
+
+  const removeUploads = async (uploads: { bucket: string; path: string }[]) => {
+    const byBucket = new Map<string, string[]>();
+    uploads.forEach((u) => byBucket.set(u.bucket, [...(byBucket.get(u.bucket) ?? []), u.path]));
+    await Promise.all([...byBucket].map(([bucket, paths]) => supabase.storage.from(bucket).remove(paths)));
   };
 
   const finishSave = async (message: string) => {
@@ -320,9 +450,37 @@ export default function AdminCrudPanel({
               className="w-full rounded-lg border border-navy-100 bg-navy-50/40 py-2 pl-9 pr-3 text-sm placeholder:text-navy-300 focus:border-gold-500 focus:bg-white focus:outline-none"
             />
           </div>
-          <p className="text-xs font-medium text-navy-400">
-            {loading ? "Loading…" : query ? `${filtered.length} of ${rows.length}` : `${rows.length} total`}
-          </p>
+          {selected.size > 0 ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm font-medium text-navy-800">{selected.size} selected</span>
+              <button type="button" onClick={selectAllVisible} className="btn-admin-ghost">
+                {allVisibleSelected ? "Unselect all" : `Select all ${filtered.length}`}
+              </button>
+              <button type="button" onClick={() => setSelected(new Set())} className="btn-admin-ghost">
+                Clear
+              </button>
+              <button
+                type="button"
+                onClick={handleBulkDelete}
+                disabled={bulkDeleting}
+                className="btn-admin-ghost bg-red-50 text-red-700 hover:bg-red-100 hover:text-red-800 disabled:opacity-60"
+              >
+                {bulkDeleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                {bulkDeleting ? "Deleting…" : `Delete ${selected.size}`}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              {filtered.length > 1 && (
+                <button type="button" onClick={selectAllVisible} className="text-xs font-medium text-navy-500 underline hover:text-navy-800">
+                  Select all
+                </button>
+              )}
+              <p className="text-xs font-medium text-navy-400">
+                {loading ? "Loading…" : query ? `${filtered.length} of ${rows.length}` : `${rows.length} total`}
+              </p>
+            </div>
+          )}
         </div>
 
         {loading ? (
@@ -341,10 +499,26 @@ export default function AdminCrudPanel({
         ) : layout === "grid" ? (
           <div className="grid grid-cols-2 gap-4 p-4 sm:grid-cols-3 sm:p-5 xl:grid-cols-4">
             {filtered.map((row) => (
-              <div key={row.id as string} className="group overflow-hidden rounded-xl border border-navy-100 bg-white transition-shadow hover:shadow-card">
-                <button onClick={() => openDrawer(row)} className="block w-full text-left" aria-label={`Edit ${String(row[headKey] ?? itemLabel)}`}>
+              <div
+                key={row.id as string}
+                className={cn(
+                  "group relative overflow-hidden rounded-xl border bg-white transition-shadow hover:shadow-card",
+                  selected.has(row.id as string) ? "border-gold-500 ring-2 ring-gold-500" : "border-navy-100"
+                )}
+              >
+                <button
+                  onClick={(e) => (selected.size > 0 ? toggleSelected(row.id as string, e.shiftKey) : openDrawer(row))}
+                  className="block w-full text-left"
+                  aria-label={selected.size > 0 ? `Select ${String(row[headKey] ?? itemLabel)}` : `Edit ${String(row[headKey] ?? itemLabel)}`}
+                >
                   <Thumb row={row} className="aspect-[4/3] w-full" />
                 </button>
+                <SelectBox
+                  checked={selected.has(row.id as string)}
+                  onToggle={(range) => toggleSelected(row.id as string, range)}
+                  label={String(row[headKey] ?? itemLabel)}
+                  className={cn("absolute left-2 top-2", selected.size === 0 && "opacity-0 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100")}
+                />
                 <div className="flex items-start justify-between gap-2 p-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-navy-800">{displayValue(headKey, row[headKey]) || <span className="text-navy-300">No caption</span>}</p>
@@ -358,7 +532,18 @@ export default function AdminCrudPanel({
         ) : (
           <ul className="divide-y divide-navy-50">
             {filtered.map((row) => (
-              <li key={row.id as string} className="group flex items-center gap-4 px-4 py-3.5 transition-colors hover:bg-navy-50/40 sm:px-5">
+              <li
+                key={row.id as string}
+                className={cn(
+                  "group flex items-center gap-4 px-4 py-3.5 transition-colors sm:px-5",
+                  selected.has(row.id as string) ? "bg-gold-50/60" : "hover:bg-navy-50/40"
+                )}
+              >
+                <SelectBox
+                  checked={selected.has(row.id as string)}
+                  onToggle={(range) => toggleSelected(row.id as string, range)}
+                  label={String(row[headKey] ?? itemLabel)}
+                />
                 {imageKey && <Thumb row={row} className="h-12 w-12 shrink-0 rounded-lg" />}
                 <button onClick={() => openDrawer(row)} className="min-w-0 flex-1 text-left">
                   <p className="truncate font-medium text-navy-900">{displayValue(headKey, row[headKey]) || "Untitled"}</p>
@@ -419,7 +604,7 @@ export default function AdminCrudPanel({
                       {field.label}
                       {field.required && <span className="ml-0.5 text-red-500">*</span>}
                     </p>
-                    <MultiImageField field={field} onCountChange={setFileCount} />
+                    <MultiImageField key={pickerKey} field={field} onCountChange={setFileCount} initialFiles={retryFiles} />
                     {fileCount > 1 && (
                       <p className="mt-1.5 text-xs text-navy-400">
                         The details below apply to all {fileCount} files. You can edit each one afterwards.
@@ -467,6 +652,37 @@ function DrawerBody({ children }: { children: React.ReactNode }) {
       {children}
     </div>
   );
+}
+
+function SelectBox({ checked, onToggle, label, className }: { checked: boolean; onToggle: (range: boolean) => void; label: string; className?: string }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={`Select ${label}`}
+      title="Select (Shift-click to select a range)"
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle(e.shiftKey);
+      }}
+      className={cn(
+        "flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2 shadow-sm transition-all",
+        checked ? "border-gold-500 bg-gold-500 text-navy-950" : "border-navy-200 bg-white/90 text-transparent hover:border-gold-500",
+        className
+      )}
+    >
+      <Check className="h-4 w-4" strokeWidth={3} />
+    </button>
+  );
+}
+
+/** Finds the bucket and path of a file uploaded to this project's Supabase storage. */
+function storageObject(url: unknown): { bucket: string; path: string } | null {
+  const base = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (typeof url !== "string" || !base || !url.startsWith(base)) return null;
+  const match = url.match(/\/storage\/v1\/object\/public\/([^/]+)\/([^?#]+)/);
+  return match ? { bucket: match[1], path: decodeURIComponent(match[2]) } : null;
 }
 
 function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {

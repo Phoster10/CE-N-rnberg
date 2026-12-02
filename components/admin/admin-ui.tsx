@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, ImagePlus, Trash2, Undo2, X, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FolderOpen, ImagePlus, Trash2, Undo2, X, XCircle } from "lucide-react";
+import { filesFromDrop, isJunkFile, isShrinkable, MAX_PHOTO_PICK_SIZE } from "@/components/admin/media-prep";
 import { cn } from "@/lib/utils";
 import { isoToBerlinInput } from "@/lib/schedule";
 
@@ -310,6 +311,11 @@ export function acceptedTypes(field: FieldConfig) {
   return field.allowVideo ? [...IMAGE_TYPES, ...VIDEO_TYPES] : IMAGE_TYPES;
 }
 
+/** Largest file that may be chosen: big photos are allowed because they're shrunk before upload. */
+function pickLimit(file: File) {
+  return isShrinkable(file) ? MAX_PHOTO_PICK_SIZE : MAX_FILE_SIZE;
+}
+
 const isVideoUrl = (url: string) => /\.(mp4|webm|mov)(\?|$)/i.test(url);
 
 /**
@@ -339,8 +345,8 @@ export function ImageField({ field, currentUrl }: { field: FieldConfig; currentU
       if (inputRef.current) inputRef.current.value = "";
       return;
     }
-    if (file.size > MAX_FILE_SIZE) {
-      setProblem("That file is over 10 MB. Please choose a smaller one.");
+    if (file.size > pickLimit(file)) {
+      setProblem(isShrinkable(file) ? "That photo is over 50 MB. Please choose a smaller one." : "That file is over 10 MB. Please choose a smaller one.");
       if (inputRef.current) inputRef.current.value = "";
       return;
     }
@@ -432,7 +438,7 @@ export function ImageField({ field, currentUrl }: { field: FieldConfig; currentU
             Drop a file here or <span className="text-gold-600 underline underline-offset-2">browse</span>
           </span>
           <span className="mt-0.5 text-xs text-navy-400">
-            {field.allowVideo ? "JPG, PNG, WEBP, GIF or MP4" : "JPG, PNG, WEBP or GIF"} · up to 10 MB
+            {field.allowVideo ? "JPG, PNG, WEBP, GIF or MP4 · videos up to 10 MB" : "JPG, PNG, WEBP or GIF"} · large photos are resized automatically
           </span>
           {removed && (
             <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-xs font-medium text-red-600">
@@ -464,47 +470,89 @@ export function ImageField({ field, currentUrl }: { field: FieldConfig; currentU
 }
 
 /**
- * Like ImageField, but collects several new files at once. The selection is mirrored
- * into the real <input type="file" multiple name={key}>, so the form can read it.
+ * Like ImageField, but collects several new files at once: chosen one by one, as a
+ * whole folder, or dropped (folders included). The selection is mirrored into the
+ * real <input type="file" multiple name={key}>, so the form can read it.
  */
-export function MultiImageField({ field, onCountChange }: { field: FieldConfig; onCountChange?: (count: number) => void }) {
+export function MultiImageField({
+  field,
+  onCountChange,
+  initialFiles,
+}: {
+  field: FieldConfig;
+  onCountChange?: (count: number) => void;
+  /** Files to start with, e.g. the ones that failed to upload last time. */
+  initialFiles?: File[];
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const folderRef = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<{ file: File; url: string }[]>([]);
   const pickedRef = useRef(picked);
   const [dragging, setDragging] = useState(false);
+  const [reading, setReading] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const markDirty = useContext(FormDirtyContext);
   const types = acceptedTypes(field);
 
   useEffect(() => () => pickedRef.current.forEach((p) => URL.revokeObjectURL(p.url)), []);
 
-  const update = (next: { file: File; url: string }[]) => {
+  // React doesn't know the (non-standard but universally supported) folder attribute.
+  useEffect(() => {
+    folderRef.current?.setAttribute("webkitdirectory", "");
+  }, []);
+
+  const update = (next: { file: File; url: string }[], dirty = true) => {
     const dt = new DataTransfer();
     next.forEach((p) => dt.items.add(p.file));
     if (inputRef.current) inputRef.current.files = dt.files;
     pickedRef.current = next;
     setPicked(next);
     onCountChange?.(next.length);
-    markDirty();
+    if (dirty) markDirty();
   };
 
-  const addFiles = (list: FileList | null) => {
+  const addFiles = (list: Iterable<File> | ArrayLike<File> | null, dirty = true) => {
     const next = [...pickedRef.current];
-    const skipped: string[] = [];
+    const unsupported: string[] = [];
+    const tooBig: string[] = [];
     for (const file of Array.from(list ?? [])) {
-      if (!types.includes(file.type)) skipped.push(`${file.name} (file type not supported)`);
-      else if (file.size > MAX_FILE_SIZE) skipped.push(`${file.name} (over 10 MB)`);
+      if (isJunkFile(file)) continue;
+      if (!types.includes(file.type)) unsupported.push(file.name);
+      else if (file.size > pickLimit(file)) tooBig.push(file.name);
       else if (!next.some((p) => p.file.name === file.name && p.file.size === file.size && p.file.lastModified === file.lastModified))
         next.push({ file, url: URL.createObjectURL(file) });
     }
-    setProblem(skipped.length ? `Skipped: ${skipped.join(", ")}` : null);
-    update(next);
+    const list3 = (names: string[]) => names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+    const notes = [
+      unsupported.length && `${unsupported.length} not a supported type (${list3(unsupported)})`,
+      tooBig.length && `${tooBig.length} too large (${list3(tooBig)}; photos up to 50 MB, videos up to 10 MB)`,
+    ].filter(Boolean);
+    setProblem(notes.length ? `Skipped ${notes.join("; ")}.` : null);
+    update(next, dirty);
   };
+
+  useEffect(() => {
+    if (initialFiles?.length) addFiles(initialFiles, false);
+    // Only on mount: the parent remounts this field to start over.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const removeAt = (index: number) => {
     URL.revokeObjectURL(picked[index].url);
     update(picked.filter((_, i) => i !== index));
   };
+
+  const clearAll = () => {
+    picked.forEach((p) => URL.revokeObjectURL(p.url));
+    setProblem(null);
+    update([]);
+  };
+
+  const photos = picked.filter((p) => !p.file.type.startsWith("video/")).length;
+  const videos = picked.length - photos;
+  const summary = [photos && `${photos} photo${photos === 1 ? "" : "s"}`, videos && `${videos} video${videos === 1 ? "" : "s"}`]
+    .filter(Boolean)
+    .join(" and ");
 
   return (
     <div
@@ -515,10 +563,17 @@ export function MultiImageField({ field, onCountChange }: { field: FieldConfig; 
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) setDragging(false);
       }}
-      onDrop={(e) => {
+      onDrop={async (e) => {
         e.preventDefault();
         setDragging(false);
-        addFiles(e.dataTransfer.files);
+        setReading(true);
+        try {
+          addFiles(await filesFromDrop(e.dataTransfer));
+        } catch {
+          setProblem("Couldn't read the dropped files. Try the buttons instead.");
+        } finally {
+          setReading(false);
+        }
       }}
     >
       <input
@@ -529,51 +584,81 @@ export function MultiImageField({ field, onCountChange }: { field: FieldConfig; 
         multiple
         accept={types.join(",")}
         className="sr-only"
-        onChange={(e) => addFiles(e.target.files)}
+        onChange={(e) => {
+          // The input holds the whole selection, so only add the newly chosen files.
+          const chosen = Array.from(e.target.files ?? []);
+          update(pickedRef.current, false);
+          addFiles(chosen);
+        }}
+      />
+      {/* No name: the folder's files are copied into the input above. */}
+      <input
+        ref={folderRef}
+        type="file"
+        multiple
+        className="sr-only"
+        tabIndex={-1}
+        onChange={(e) => {
+          addFiles(e.target.files);
+          e.target.value = "";
+        }}
       />
 
       {picked.length > 0 && (
-        <ul className="mb-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
-          {picked.map((p, i) => (
-            <li key={p.url} className="relative aspect-square overflow-hidden rounded-lg border border-navy-100 bg-navy-50" title={p.file.name}>
-              {p.file.type.startsWith("video/") ? (
-                <video src={p.url} className="h-full w-full object-cover" muted />
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={p.url} alt={p.file.name} className="h-full w-full object-cover" />
-              )}
-              <button
-                type="button"
-                onClick={() => removeAt(i)}
-                className="absolute right-1 top-1 rounded-full bg-navy-950/70 p-1 text-white hover:bg-red-600"
-                aria-label={`Remove ${p.file.name}`}
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <div className="mb-2 flex items-center justify-between text-xs">
+            <span className="font-medium text-navy-700">{summary} selected</span>
+            <button type="button" onClick={clearAll} className="font-medium text-navy-400 underline hover:text-red-600">
+              Clear all
+            </button>
+          </div>
+          <ul className="mb-3 grid max-h-80 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
+            {picked.map((p, i) => (
+              <li key={p.url} className="relative aspect-square overflow-hidden rounded-lg border border-navy-100 bg-navy-50" title={p.file.name}>
+                {p.file.type.startsWith("video/") ? (
+                  <video src={p.url} className="h-full w-full object-cover" muted preload="metadata" />
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={p.url} alt={p.file.name} loading="lazy" decoding="async" className="h-full w-full object-cover" />
+                )}
+                <button
+                  type="button"
+                  onClick={() => removeAt(i)}
+                  className="absolute right-1 top-1 rounded-full bg-navy-950/70 p-1 text-white hover:bg-red-600"
+                  aria-label={`Remove ${p.file.name}`}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
+      <div
         className={cn(
           "flex w-full flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 text-center transition-colors",
-          picked.length ? "py-4" : "py-8",
-          dragging ? "border-gold-500 bg-gold-50" : "border-navy-100 bg-navy-50/30 hover:border-navy-200 hover:bg-navy-50/60"
+          picked.length ? "py-4" : "py-7",
+          dragging ? "border-gold-500 bg-gold-50" : "border-navy-100 bg-navy-50/30"
         )}
       >
         <ImagePlus className={cn("h-7 w-7", dragging ? "text-gold-600" : "text-navy-300")} />
         <span className="mt-2 text-sm font-medium text-navy-700">
-          {picked.length ? "Add more files" : "Drop files here or click to browse"}
+          {reading ? "Reading files…" : picked.length ? "Add more, or drop files or folders here" : "Drop photos or whole folders here"}
         </span>
-        <span className="mt-0.5 text-xs text-navy-400">
-          {picked.length
-            ? `${picked.length} selected`
-            : `Select several at once · ${field.allowVideo ? "JPG, PNG, WEBP, GIF or MP4" : "JPG, PNG, WEBP or GIF"} · up to 10 MB each`}
+        <div className="mt-3 flex flex-wrap justify-center gap-2">
+          <button type="button" onClick={() => inputRef.current?.click()} className="btn-admin-secondary">
+            <ImagePlus className="h-4 w-4" /> Choose files
+          </button>
+          <button type="button" onClick={() => folderRef.current?.click()} className="btn-admin-secondary">
+            <FolderOpen className="h-4 w-4" /> Choose a folder
+          </button>
+        </div>
+        <span className="mt-3 text-xs text-navy-400">
+          {field.allowVideo ? "JPG, PNG, WEBP, GIF or MP4" : "JPG, PNG, WEBP or GIF"} · large photos are resized automatically
+          {field.allowVideo ? " · videos up to 10 MB" : ""}
         </span>
-      </button>
+      </div>
       {problem && <p className="mt-1.5 text-xs font-medium text-red-600">{problem}</p>}
     </div>
   );
